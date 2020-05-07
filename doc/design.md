@@ -1,7 +1,6 @@
 # Falcon UI Design Document
 
 ## Context
-
 ![Falcon GUI client context](images/context.png)
 
 ## Goals
