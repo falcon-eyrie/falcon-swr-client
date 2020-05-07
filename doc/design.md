@@ -2,7 +2,7 @@
 
 ## Context
 
-<img alt="Falcon GUI client context" src="images/context.svg" style="width:90%;" load="lazy" />
+![Falcon GUI client context](images/context.png)
 
 ## Goals
 
