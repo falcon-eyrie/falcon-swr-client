@@ -18,10 +18,10 @@
 1. Plot of events should have limited time-travel (back in time)
 1. User should be able to see log messages 
 1. User should be able to adjust these parameters:
-   * detection threshold (Ranging from x to y inclusive)
-   * toggle output triggers
+    * detection threshold (Ranging from x to y inclusive)
+    * toggle output triggers
 1. Provide a graphical interface for creating a "real-time processing graph"
-   * See [documentation](/#)
+    * See [documentation](/#)
 
 
 ## Non-functional Requirements
