@@ -8,9 +8,10 @@ to sensor hardware as part of an experimental setup.
 The server is expected to run on the same local network (if not the same machine) as the
 GUI. The GUI has a ZeroMQ TCP pub/sub connection with the server. It is concievable that
 multiple different GUI implementations tailored to different purposes could exist in the future.
+
 ![Falcon GUI client context](images/context.png)
 
-The Falcon server
+The Falcon server executes a "graph" with outputs to files or 0MQ.
 
 ## Goals
 * Display real-time sensor data (and overlay ripple evnts)
@@ -28,10 +29,10 @@ The Falcon server
 ## Functional Requirements
 
 1. Display real-time plot of sensor data and overlay of ripple events.
-   * The user may wish to see log messages on the same screen.
-   * The user may wish to adjust graph parameters on the sae screen.
+    * The user may wish to see log messages on the same screen.
+    * The user may wish to adjust graph parameters on the same screen.
 1. Plot of events should have limited time-travel (back in time)
-   * This could be a horizontal scroll and/or zoom.
+    * This could be a horizontal scroll and/or zoom.
 1. User should be able to see log messages (log-level should be colour coded)
 1. User should be able to adjust these parameters:
     * detection threshold (Ranging from x to y inclusive)
@@ -60,12 +61,12 @@ The Falcon server
 ## Constraints
 
 1. Must run on a reasonable laptop computer running one of these environments:
-   * Windows 10
-   * GNU/Linux
+    * Windows 10
+    * GNU/Linux
 
 1. Must be able to interface with these technologies:
-   * ZeroMQ
-   * YAML
+    * ZeroMQ
+    * YAML
 
 ## Proposed Design
 
