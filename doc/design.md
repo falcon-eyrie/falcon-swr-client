@@ -79,6 +79,7 @@ The Falcon server executes a "graph" with outputs to files or 0MQ.
    application.
 
 ## Open Questions
+1. What level of knowledge do you expect the user to have?
 1. Is the Falcon server ZeroMQ API documented?
 1. Falcon does the ripple event detection? What is published?
 1. What is the range of detection thresholds?
@@ -90,7 +91,11 @@ The Falcon server executes a "graph" with outputs to files or 0MQ.
 1. "... standard (text) file that describes the properties and capabilities [of nodes]". Does this exist? Do you want me to define such a format (if so it should be integrated into the server as well)?
 1. What does "manually loading a graph into Falcon" look like?
 1. What are "output triggers"? Are they discoverable?
+1. The UI design from Lucasz: is it useful? Do you like it? Comments?
 1. The UI design from Lucasz has "STOP" and "START" buttons. Is there a requirement for recording (events, data stream)? Might the user want to pause the event stream?
-1. How do you envision a user using this GUI? e.g. double-clicking an icon on the desktop / visit a web address / type at the command line. Would they need to know the server address?
+1. How do you envision a user starting this GUI? e.g. double-clicking an icon on the desktop / visit a web address / type at the command line. Would they need to know the server address?
 1. Would it be useful for the GUI to be accessible over the internet?
 1. What limitations does the current plotting application have?
+1. How can the design/prototype/final solution be evaluated? When is it complete?
+1. Whats the best way to contact you for quick answers to questions that might come up?
+1. What's the most important feature?
