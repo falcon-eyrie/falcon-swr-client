@@ -68,6 +68,11 @@ The Falcon server executes a "graph" with outputs to files or 0MQ.
     * ZeroMQ
     * YAML
 
+## Existing solution
+![Current Falcon ripple-detection client](images/current_falcon_client_main.png)
+
+![Current Falcon client plot](images/current_falcon_client_plot.png)
+
 ## Proposed Design
 
 ## Alternative Designs
