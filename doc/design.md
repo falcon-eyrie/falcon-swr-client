@@ -15,16 +15,15 @@ The Falcon server executes a "graph" with outputs to files or 0MQ.
 
 ## Goals
 * Display real-time sensor data (and overlay ripple evnts)
-* Edit Falcon graphs (including in textual/yaml format - with syntax highlighting).
+* Load existing graphs into the Falcon server.
 * Display messages from Falcon
-* Tweak ripple detection parameters
+* Adjust ripple detection parameters
 
 ## Non-Goals
 
 ## Milestones
+* 2020-Aug-1: 1st GUI prototype for ripple detection
 * UI library presenting an API covering all requirements
-* 1st GUI prototype for ripple detection
-* 2nd GUI prototype for visual graph programming
 
 ## Functional Requirements
 
