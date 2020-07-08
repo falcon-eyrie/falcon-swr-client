@@ -19,48 +19,141 @@ is running on the same machine as the ripple detection software.
 * Display real-time sensor data (and overlay ripple evnts)
 * Load existing graphs into the Falcon server.
 * Display messages from Falcon
-* Adjust ripple detection parameters
+* Adjust ripple detection parameters based on the execution graph
 
 ## Non-Goals
-* Will not parse or validate Falcon execution graphs.
 * Will not provide a mechanism to create or edit Falcon execution graphs.
 
 ## Milestones
 * 2020-Aug-1: 1st GUI prototype for ripple detection
 * UI library presenting an API covering all requirements
 
+## Stakeholders
+1. Experimenter: a user of this visualisation tool, the person running an experiment.
+1. Developer: the person improving and maintaining the software.
+1. PI: The Principal Investigator.
+1. Manager: Person responsible for overseeing all experiments and software installations.
+
 ## Functional Requirements
 
-1. Display real-time plot of sensor data and overlay of ripple events.
-    * The user may wish to see log messages on the same screen.
-    * The user may wish to adjust graph parameters on the same screen.
-    * The user may wish to have events over the threshold be marked.
-1. Plot of events should have limited time-travel (back in time)
-    * This could be a horizontal scroll and/or zoom.
-    * This should be filterable.
-1. User should be able to see log messages (log-level should be colour coded)
-1. User should be able to adjust these parameters:
-    * detection threshold for cortex and hippocampus
-    * toggle output triggers
-    * Smoothing
-    * Lockout
-    * Detection lockout
-1. Parameters should be saved between invokations of the client.
+1. **User story**: As an experimenter, I want to be able to see a real-time plot of ripple events that
+   breach a threshold that I set. This is so that I can monitor the progress of the experiment,
+   notice if there are any problems, and investigate points of interest.
+
+| F-1-1 | Plot window |
+|:------|:------------|
+| Description | A plot of real-time events  is central to the utility of the application. It should be prominent and easy to return to if the user navigates away. Data displayed in this plot should include individual events and the threshold. x-axis should be time, y-axis should be signal level (in microVolts). |
+| References | None |
+
+| F-1-2 | Ripple event markers |
+|:------|:---------------------|
+| Description | Events that breach the threshold should be marked and "clickable". |
+| References | None |
+
+| F-1-3 | Zooming and panning |
+|:------|:--------------------|
+| Description | The time axis (x-axis) should be zoomable by selecting a region of time that the experimenter wishes to examine. The time axis should also be "draggable" such that data outside the visible region can be examined (panning). |
+| References | None |
+
+| F-1-4 | Zoomed plots around ripple events |
+|:------|:----------------------------------|
+| Description | Clicking on a ripple event marker should display a seperate zoomed plot of the raw data around the event. |
+| References | None |
+
+| F-1-5 | Filter events displayed in the plot |
+|:------|:------------------------------------|
+| Description | The experimenter may wish to dispay markers on all events, only accepted events, only invalid detections, or no markers. |
+| References | None |
+
+| F-1-6 | The plot should be no longer than 1 second behind real-time |
+|:------|:------------------------------------------------------------|
+| Description | It is important that the experimenter be able to observe event in the plot _as they happen_ in real-time. Therefore the delay between event and display should be no longer than 1 second. |
+| References | None |
+
+2. **User story**: As an experimenter, I want to be able to verify that my experiment is set up correctly and software and connections are functioning as expected. This is so that I can identify and correct any mistakes as early as possible.
+
+| F-2-1 | Display log messages |
+|:------|:---------------------|
+| Description | Log messages should be indirectly accessible (a single mouse or button press; hidden by default) through a resizable window or panel. Log messages should be highlighted and filterable to draw user attention to what they're looking for.
+| References | None |
+
+3. **User story**: As an experimenter, I want to be able to "load" a YAML format description of an experiment form the filesystem so that it can be submitted to the Falcon server and so that I can adjust parameters.
+
+| F-3-1 | Load a YAML file from the filesystem |
+|:------|:-------------------------------------|
+| Description | The user should be able to select a YAML file from the local filesystem |
+| References | None |
+
+| F-3-2 | Extract parameters from loaded YAML files |
+|:------|:------------------------------------------|
+| Description | Loaded YAML files should be parsed to extract adjustable parameters |
+| References | None |
+
+| F-3-3 | Submit YAML file to the Falcon server |
+|:------|:--------------------------------------|
+| Description | "Loading" and "submission" should be two events controlled by the experimenter. Once parameters have been set by the user, they should be able to submit the YAML description to the Falcon server |
+| References | None |
+
+4. **User story**: As an experimenter, I want to be able to run an experiment with identical parameter values on consecutive animals 
+
+| F-4-1 | Store parameter values for later re-use |
+|:------|:----------------------------------------|
+| Description | Store user adjusted parameters so that they can be loaded on user request. |
+| References | None |
+
 
 ## Non-functional Requirements
 
 ### Availability
-* Open source: GPLv3+
-* Publish on software package indexes
+
+| NF-1 | Copyright license |
+|:-----|:------------------|
+| Description | [GPLv3+](https://www.gnu.org/licenses/gpl-3.0.en.html) |
+| References | None |
+
+| NF-2 | Publish on software package indexes |
+|:-----|:------------------------------------|
+| Description | This software will be published on relevent software ackage indexes |
+| References | None |
 
 ### Performance
-* Event display should be as fast as possible (within 1 second).
-* Should run on a low spec laptop.
+
+| NF-3 | Event data received from the Falcon server should be displayable immediately |
+|:-----|:-----------------------------------------------------------------------------|
+| Description | Event display should be as fast as possible (within 1 second). |
+| References | [F-1-6](#markdown-header-functional-requirements) |
+
+| NF-4 | Should run on a low spec tablet computer. |
+|:-----|:------------------------------------------|
+| Description | Computing resources required to plot real-time data are minimal. This should translate to the ability to run the software on low performance devices such as tablets |
+| References | None |
 
 ### Quality
-* Documentation
-* Tests
-* Ongoing maintenance
+
+| NF-5 | Documentation |
+|:-----|:--------------|
+| Description | User documentation should be extensive. Reference material and tutorials should be made available. Programmers documentation should be available for every module and function, this should be supplemented by doctests where applicable. |
+| References | None |
+
+| NF-6 | Unit test coverage |
+|:-----|:-------------------|
+| Description | No less than 90% unit test coverage. This should be enforced. |
+| References | None |
+
+| NF-7 | Code formatting |
+|:-----|:----------------|
+| Description | An automatic code formatting tool should be used as applicable. This should be enforced. |
+| References | None |
+
+| NF-8 | Linting |
+|:-----|:--------|
+| Description | Strict static analysis should pass with no errors or warnings on _every_ commit to master. This should be enforced. |
+| References | None |
+
+| NF-9 | Continuous integration |
+|:-----|:-----------------------|
+| Description | A continuous integration tool should be used to enforce NF-6 - NF-8. This should also be used to perform end-to-end and integration tests. |
+| References | None |
 
 ## Constraints
 
@@ -70,6 +163,7 @@ is running on the same machine as the ripple detection software.
 
 1. Must be able to interface with these technologies:
     * ZeroMQ
+    * YAML
 
 ## Existing solution
 ![Current Falcon ripple-detection client](images/current_falcon_client_main.png)
