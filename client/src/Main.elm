@@ -1,11 +1,14 @@
 module Main exposing (main)
 
 import Browser
-import Element exposing (Element, el, text, row, column, fill, width, height, rgb255, spacing, alignTop, centerX, alignLeft, padding, fillPortion, html, maximum)
+import File exposing (File)
+import File.Select as Select
+import Task
+import Element exposing (..)
 import Element.Background as Background
 import Element.Border as Border
 import Element.Font as Font
-import Element.Input exposing (button)
+import Element.Input exposing (button, multiline, labelAbove)
 import LineChart
 
 type alias RippleEvent =
@@ -14,41 +17,55 @@ type alias RippleEvent =
     }
 
 type alias Model =
-    { count: Int
-    , menu : Bool
+    { menu : Bool
     , events : List RippleEvent
+    , yaml : Maybe String
     }
 
 init : () -> ( Model, Cmd Msg )
 init flags =
-    ( { count = 0
-      , menu = False
+    ( { menu = False
       , events = [ RippleEvent 0.0 0.1
                  , RippleEvent 0.1 0.15
                  , RippleEvent 0.15 0.09
                  , RippleEvent 0.25 0.05
                  ]
+      , yaml = Nothing
       }
     , Cmd.none
     )
 
 type Msg
-    = Increment
-    | Decrement
-    | MainMenu
+    = MainMenu
+    | YamlRequested
+    | YamlSelected File
+    | YamlLoaded String
+    | Noop
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
-        Increment ->
-            ( { model | count = model.count + 1 }
+        MainMenu ->
+            ( { model | menu = not model.menu }
             , Cmd.none
             )
-        Decrement ->
-            ( { model | count = model.count - 1 }
+
+        YamlRequested ->
+            ( model
+            , Select.file [".yml", ".yaml"] YamlSelected
+            )
+
+        YamlSelected file ->
+            ( model
+            , Task.perform YamlLoaded (File.toString file)
+            )
+
+        YamlLoaded content ->
+            ( { model | yaml = Just content, menu = False }
             , Cmd.none
             )
-        MainMenu -> ( { model | menu = not model.menu }, Cmd.none )
+
+        Noop -> ( model, Cmd.none )
 
 view : Model -> Browser.Document Msg
 view model =
@@ -93,23 +110,52 @@ mainApp model =
                  [ mainMenu ]
              else
                  [])
-            [ mainPlot model.events ]
+            [ mainPlot model.events
+            , displayYAML model.yaml
+            ]
 
 mainMenu : Element Msg
 mainMenu =
     column [ width <| maximum 200 fill
            , height fill
            , Background.color (rgb255 255 0 0)
+           , padding 10
+           , spacing 10
+           , explain Debug.todo
            ]
-    [ text "Menu" ]
+    [ text "Main Menu"
+    , fileSelect
+    ]
+
+fileSelect : Element Msg
+fileSelect =
+    button
+        []
+        { onPress = Just YamlRequested
+        , label = text "Load YAML"
+        }
+
 
 mainPlot : List RippleEvent -> Element Msg
 mainPlot events =
-    el [ width fill
+    el [ width <| fillPortion 3
        , Background.color (rgb255 195 195 190)
        ]
     <| html
         <| LineChart.view1 .time .volts events
+
+displayYAML : Maybe String -> Element Msg
+displayYAML yaml =
+    multiline
+        [ width <| fillPortion 1
+        , height <| maximum 800 fill
+        ]
+        { onChange = \_ -> Noop
+        , text = Maybe.withDefault "No YAML loaded" yaml
+        , placeholder = Nothing
+        , label = labelAbove [] (text "YAML")
+        , spellcheck = False
+        }
 
 main : Program () Model Msg
 main =
