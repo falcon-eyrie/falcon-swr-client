@@ -178,6 +178,7 @@ As an experimenter, I want to be able to run an experiment with identical parame
 1. Must run on a reasonable laptop computer running one of these environments:
     * Windows 10
     * GNU/Linux
+    * OSX
 
 1. Must be able to interface with these technologies:
     * ZeroMQ
@@ -194,11 +195,36 @@ This is a Python app in PyQt that researchers are using daily.
 
 ## Alternative Designs
 
-1. JVM/Python based UI library with ZeroMQ connection to the server publishes an HTTP API.
-   Web-browser client connects to the UI library and interacts with HTTP.
+1. Native binary with GUI in a cross-platform toolkit. ZeroMQ communication handled directly.
+   Potential GUI toolkits:
+       * [Qt](https://qt.io) Major release [due end-of-year](https://www.qt.io/blog/qt-roadmap-for-2020). [Plotting](https://doc.qt.io/qt-5/qtcharts-index.html)
+       * [GTK+](https://gtk.org) Major release due ["soon"](https://wiki.gnome.org/Projects/GTK/Roadmap/GTK4). [Plotting](https://developer.gnome.org/gtk3/stable/GtkDrawingArea.html).
+       * ~~[WxWidgets](https://www.wxwidgets.org/)~~. No active plotting library. Closest is [wxCharts](https://github.com/wxIshiko/wxCharts).
+       * [Avalonia](https://avaloniaui.net/). .NET platform. [Plotting](https://oxyplot.github.io/).
+       * ~~[Flutter](https://flutter.dev)~~. Developed by Google. [Desktop](https://flutter.dev/desktop) is experimental and excludes Windows.
+       * [Azul](https://azul.rs/). Rust. [Immediate mode](https://caseymuratori.com/blog_0001).
+       * [Dear ImGui](https://github.com/ocornut/imgui). Bindings to many languages. [Immediate mode](https://caseymuratori.com/blog_0001).
+         [Intro](https://blog.conan.io/2019/06/26/An-introduction-to-the-Dear-ImGui-library.html).
+
+1. Native binary with GUI in a cross-platform toolkit. ZeroMQ communication handled directly. Plotting in a webview.
+
+1. ~~Native binary with platform specific GUIs.~~ Maintenance nightmare.
+
+1. ~~ZeroMQ handling in WebAssembly with libzmq~~. Communicates with the GUI running in the same browser. This
+   isn't currently possible because libzmq doesn't compile to WASM (See [these](https://github.com/emscripten-core/emscripten/issues/5726)
+   [bugs](https://github.com/zeromq/libzmq/issues/3437)).
    
-1. JVM/Python based UI library with ZeroMQ connection to the server. Used as a library for a native GUI
-   application.
+1. ZeroMQ handled with a native binary proxying over a websocket with a custom protocol.
+   The native binary could launch the GUI running in the browser.
+
+1. ZeroMQ handled in a native binary launched by the browser using a WebExtension. Communication
+   between the GUI and the ZeroMQ handler done through the [`sendNativeMessage`](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/sendNativeMessage)
+   [WebExtension](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Native_messaging) [API](https://developer.chrome.com/apps/nativeMessaging).
+
+1. ~~ZeroMQ communication directly over a WebSocket from a Browser GUI~~. Not possible, [ZWSSock](https://github.com/zeromq/zwssock) project abandoned.
+
+1. Electron. Proxy ZeroMQ in [Node](https://github.com/zeromq/zeromq.js/). WebSocket connection to GUI for real-time plotting.
+   Advantage: can be distributed as a bundled binary. Appears like a native application. Disadvantage: resource hog, runs an instance of Node + Chromium.
 
 ## Open Questions
 1. What types of plot do you expect to need/want?
