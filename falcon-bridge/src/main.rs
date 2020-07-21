@@ -1,4 +1,6 @@
+use futures::{FutureExt, StreamExt};
 use std::convert::From;
+use warp::Filter;
 
 const LOG_PORT: i32 = 5556;
 const EVENT_PORT: i32 = 7777;
@@ -15,10 +17,13 @@ impl From<&[u8]> for FalconSignal {
     fn from(bytes: &[u8]) -> Self {
         let mut timestamp: [u8; 8] = Default::default();
         timestamp.copy_from_slice(&bytes[0..8]);
+
         let mut sig: [u8; 8] = Default::default();
         sig.copy_from_slice(&bytes[8..16]);
+
         let mut nal: [u8; 8] = Default::default();
         nal.copy_from_slice(&bytes[16..24]);
+
         FalconSignal {
             timestamp: u64::from_le_bytes(timestamp),
             sig: f64::from_le_bytes(sig),
@@ -27,7 +32,7 @@ impl From<&[u8]> for FalconSignal {
     }
 }
 
-fn main() {
+fn zeromq_handler() {
     let ctx = zmq::Context::new();
     let logger = ctx.socket(zmq::SUB).unwrap();
     logger
@@ -81,4 +86,29 @@ fn main() {
                 .collect();
         }
     }
+}
+
+#[tokio::main]
+async fn main() {
+    let bridge_route = warp::path("bridge")
+        .and(warp::ws())
+        .map(|ws: warp::ws::Ws| {
+            ws.on_upgrade(|websocket: warp::filters::ws::WebSocket| {
+                println!("Connected WS");
+                let (ws_tx, ws_rx) = websocket.split();
+                ws_rx.forward(ws_tx).map(|result| {
+                    if let Err(e) = result {
+                        eprintln!("websocket error: {:?}", e);
+                    }
+                })
+            })
+        });
+
+    let ws = warp::serve(bridge_route).run(([127, 0, 0, 1], 7778));
+
+    let zmq = tokio::task::spawn_blocking(|| {
+        zeromq_handler();
+    });
+
+    tokio::join!(ws, zmq);
 }
