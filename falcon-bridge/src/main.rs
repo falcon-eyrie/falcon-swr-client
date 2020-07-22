@@ -13,8 +13,8 @@ const EVENT_PORT: i32 = 7777;
 #[repr(C)]
 struct FalconSignal {
     timestamp: u64,
-    sig: f64,
-    nal: f64,
+    signal: f64,
+    threshold: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -48,8 +48,8 @@ impl From<&[u8]> for FalconSignal {
 
         FalconSignal {
             timestamp: u64::from_le_bytes(timestamp),
-            sig: f64::from_le_bytes(sig),
-            nal: f64::from_le_bytes(nal),
+            signal: f64::from_le_bytes(sig),
+            threshold: f64::from_le_bytes(nal),
         }
     }
 }
