@@ -132,6 +132,7 @@ fn zeromq_handler(channel: mpsc::UnboundedSender<Result<warp::ws::Message, warp:
                 .chunks_exact(std::mem::size_of::<FalconSignal>())
                 .map(FalconSignal::from)
                 .collect();
+            eprintln!("Received {} events", events.len());
             match serde_json::to_string(&FalconMessage::Events(events)) {
                 Ok(json) => channel
                     .send(Ok(warp::ws::Message::text(json)))
