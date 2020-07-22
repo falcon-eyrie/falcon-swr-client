@@ -211,7 +211,6 @@ mainMenu =
         , spacing 10
         ]
         [ text "Main Menu"
-        , fileSelect
         ]
 
 
