@@ -1,16 +1,38 @@
-use futures::{FutureExt, StreamExt};
+use chrono::NaiveDateTime;
+use futures::StreamExt;
+use serde::Serialize;
 use std::convert::From;
+use std::convert::TryFrom;
+use tokio::sync::mpsc;
 use warp::Filter;
 
 const LOG_PORT: i32 = 5556;
 const EVENT_PORT: i32 = 7777;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 #[repr(C)]
 struct FalconSignal {
     timestamp: u64,
     sig: f64,
     nal: f64,
+}
+
+#[derive(Debug, Serialize)]
+enum FalconLog {
+    DEBUG(i64, String),
+    INFO(i64, String),
+    STATE(i64, String),
+    EVENT(i64, String),
+    UPDATE(i64, String),
+    WARNING(i64, String),
+    ERROR(i64, String),
+    FATAL(i64, String),
+}
+
+#[derive(Debug, Serialize)]
+enum FalconMessage {
+    Log(FalconLog),
+    Events(Vec<FalconSignal>),
 }
 
 impl From<&[u8]> for FalconSignal {
@@ -32,7 +54,28 @@ impl From<&[u8]> for FalconSignal {
     }
 }
 
-fn zeromq_handler() {
+impl TryFrom<&Vec<String>> for FalconLog {
+    type Error = String;
+
+    fn try_from(message: &Vec<String>) -> Result<Self, Self::Error> {
+        match NaiveDateTime::parse_from_str(message[1].as_str(), "%Y/%m/%d %H:%M:%S") {
+            Ok(datetime) => match message[0].as_str() {
+                "DEBUG" => Ok(FalconLog::DEBUG(datetime.timestamp(), message[2].clone())),
+                "INFO" => Ok(FalconLog::INFO(datetime.timestamp(), message[2].clone())),
+                "STATE" => Ok(FalconLog::STATE(datetime.timestamp(), message[2].clone())),
+                "EVENT" => Ok(FalconLog::EVENT(datetime.timestamp(), message[2].clone())),
+                "UPDATE" => Ok(FalconLog::UPDATE(datetime.timestamp(), message[2].clone())),
+                "WARNING" => Ok(FalconLog::WARNING(datetime.timestamp(), message[2].clone())),
+                "ERROR" => Ok(FalconLog::ERROR(datetime.timestamp(), message[2].clone())),
+                "FATAL" => Ok(FalconLog::FATAL(datetime.timestamp(), message[2].clone())),
+                _ => Err(format!("Unknown log message type: {}", message[0])),
+            },
+            Err(err) => Err(format!("{} from {}", err, message[1])),
+        }
+    }
+}
+
+fn zeromq_handler(channel: mpsc::UnboundedSender<Result<warp::ws::Message, warp::Error>>) {
     let ctx = zmq::Context::new();
     let logger = ctx.socket(zmq::SUB).unwrap();
     logger
@@ -65,10 +108,15 @@ fn zeromq_handler() {
                 .map(|part| String::from_utf8(part).unwrap())
                 .collect();
 
-            println!("kind: {}", envelope[0]);
-            println!("timestamp: {}", envelope[1]);
-            if envelope.len() == 3 {
-                println!("message: {}", envelope[2]);
+            match FalconLog::try_from(&envelope) {
+                Ok(msg) => match serde_json::to_string(&FalconMessage::Log(msg)) {
+                    Ok(json) => channel
+                        .send(Ok(warp::ws::Message::text(json)))
+                        .expect("Failed to send logs to channel"),
+                    Err(err) => println!("Err encoding JSON: {}", err),
+                },
+
+                Err(err) => println!("Error converting FalconLog: {}", err),
             }
 
             if envelope[0] == "FATAL_SIGNAL" {
@@ -84,8 +132,26 @@ fn zeromq_handler() {
                 .chunks_exact(std::mem::size_of::<FalconSignal>())
                 .map(FalconSignal::from)
                 .collect();
+            match serde_json::to_string(&FalconMessage::Events(events)) {
+                Ok(json) => channel
+                    .send(Ok(warp::ws::Message::text(json)))
+                    .expect("Failed to send events to channel"),
+                Err(err) => println!("Error encoding JSON: {}", err),
+            }
         }
     }
+}
+
+async fn user_connected(ws: warp::ws::WebSocket) {
+    println!("Connected WebSocket");
+    let (ws_tx, _) = ws.split();
+
+    let (tx, rx) = mpsc::unbounded_channel();
+    tokio::task::spawn_blocking(|| {
+        zeromq_handler(tx);
+    });
+
+    tokio::task::spawn(rx.forward(ws_tx));
 }
 
 #[tokio::main]
@@ -93,22 +159,8 @@ async fn main() {
     let bridge_route = warp::path("bridge")
         .and(warp::ws())
         .map(|ws: warp::ws::Ws| {
-            ws.on_upgrade(|websocket: warp::filters::ws::WebSocket| {
-                println!("Connected WS");
-                let (ws_tx, ws_rx) = websocket.split();
-                ws_rx.forward(ws_tx).map(|result| {
-                    if let Err(e) = result {
-                        eprintln!("websocket error: {:?}", e);
-                    }
-                })
-            })
+            ws.on_upgrade(move |websocket: warp::ws::WebSocket| user_connected(websocket))
         });
 
-    let ws = warp::serve(bridge_route).run(([127, 0, 0, 1], 7778));
-
-    let zmq = tokio::task::spawn_blocking(|| {
-        zeromq_handler();
-    });
-
-    tokio::join!(ws, zmq);
+    warp::serve(bridge_route).run(([127, 0, 0, 1], 7778)).await;
 }
