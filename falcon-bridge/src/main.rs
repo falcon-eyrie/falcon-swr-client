@@ -18,15 +18,10 @@ struct FalconSignal {
 }
 
 #[derive(Debug, Serialize)]
-enum FalconLog {
-    DEBUG(i64, String),
-    INFO(i64, String),
-    STATE(i64, String),
-    EVENT(i64, String),
-    UPDATE(i64, String),
-    WARNING(i64, String),
-    ERROR(i64, String),
-    FATAL(i64, String),
+struct FalconLog {
+    level: String,
+    timestamp: i64,
+    message: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -59,18 +54,13 @@ impl TryFrom<&Vec<String>> for FalconLog {
 
     fn try_from(message: &Vec<String>) -> Result<Self, Self::Error> {
         match NaiveDateTime::parse_from_str(message[1].as_str(), "%Y/%m/%d %H:%M:%S") {
-            Ok(datetime) => match message[0].as_str() {
-                "DEBUG" => Ok(FalconLog::DEBUG(datetime.timestamp(), message[2].clone())),
-                "INFO" => Ok(FalconLog::INFO(datetime.timestamp(), message[2].clone())),
-                "STATE" => Ok(FalconLog::STATE(datetime.timestamp(), message[2].clone())),
-                "EVENT" => Ok(FalconLog::EVENT(datetime.timestamp(), message[2].clone())),
-                "UPDATE" => Ok(FalconLog::UPDATE(datetime.timestamp(), message[2].clone())),
-                "WARNING" => Ok(FalconLog::WARNING(datetime.timestamp(), message[2].clone())),
-                "ERROR" => Ok(FalconLog::ERROR(datetime.timestamp(), message[2].clone())),
-                "FATAL" => Ok(FalconLog::FATAL(datetime.timestamp(), message[2].clone())),
-                _ => Err(format!("Unknown log message type: {}", message[0])),
-            },
-            Err(err) => Err(format!("{} from {}", err, message[1])),
+            Ok(datetime) => Ok(FalconLog {
+                level: message[0].clone(),
+                timestamp: datetime.timestamp(),
+                message: message[2].clone(),
+            }),
+
+            Err(err) => Err(format!("Cannot parse timestamp {}: {}", message[1], err)),
         }
     }
 }
@@ -163,5 +153,6 @@ async fn main() {
             ws.on_upgrade(move |websocket: warp::ws::WebSocket| user_connected(websocket))
         });
 
+    println!("Serving...");
     warp::serve(bridge_route).run(([127, 0, 0, 1], 7778)).await;
 }
