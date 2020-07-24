@@ -1,20 +1,29 @@
 port module Main exposing (..)
 
+-- import TypedSvg
+-- import TypedSvg.Attributes exposing (class, viewBox, stroke)
+-- import TypedSvg.Attributes.InPx exposing (strokeWidth, x1, x2, y1, y2)
+-- import TypedSvg.Types exposing (Paint(..))
+-- import Color exposing (Color)
+
 import Browser
-import Dict exposing (Dict)
+import Dict
+import DrawGraph
 import Element exposing (..)
 import Element.Background as Background
 import Element.Font as Font
 import Element.Input exposing (button, labelAbove, multiline)
 import File exposing (File)
 import File.Select as Select
+import Graph exposing (Edge, Graph)
 import Html
 import Html.Events
 import Json.Decode as Json
 import LineChart
+import List.Extra as ListExtra
+import ProcessorNameParser exposing (extractNames)
 import Task
 import Time
-import Tuple exposing (first)
 import Yaml.Decode as Yaml
 
 
@@ -56,7 +65,7 @@ type alias Model =
     { menu : Bool
     , status : AppStatus
     , events : List RippleEvent
-    , falcon : Dict String Yaml.Value
+    , graph : Maybe (Graph FalconProcessor ())
     , log : List LogEntry
     }
 
@@ -66,7 +75,7 @@ init _ =
     ( { menu = False
       , status = AppOk
       , events = []
-      , falcon = Dict.empty
+      , graph = Nothing
       , log = []
       }
     , Cmd.none
@@ -103,15 +112,19 @@ update msg model =
         YamlLoaded content ->
             case Yaml.fromString decodeFalcon content of
                 Ok data ->
-                    ( { model | falcon = data }, Cmd.none )
+                    ( { model | graph = Just data, status = AppOk }, Cmd.none )
 
                 Err err ->
                     case err of
                         Yaml.Parsing result ->
-                            ( { model | status = AppError ("Parsing: " ++ result) }, Cmd.none )
+                            ( { model | status = AppError ("Parsing Graph: " ++ result) }
+                            , Cmd.none
+                            )
 
                         Yaml.Decoding result ->
-                            ( { model | status = AppError ("Decoding: " ++ result) }, Cmd.none )
+                            ( { model | status = AppError ("Decoding Graph: " ++ result) }
+                            , Cmd.none
+                            )
 
         Recv data ->
             case Json.decodeString decodeMessage data of
@@ -175,6 +188,11 @@ topBar show_menu_icon =
             , Font.color (rgb255 255 255 255)
             ]
             (text "Falcon: Ripple Detection")
+        , el
+            [ alignRight
+            , Font.color (rgb255 0 255 0)
+            ]
+            (text "[ connection status ]")
         ]
 
 
@@ -197,7 +215,7 @@ mainApp model =
                 []
             )
             [ mainPlot model.events
-            , displayYAML model.falcon
+            , displayYAML model.graph
             ]
 
 
@@ -231,27 +249,56 @@ mainPlot events =
             LineChart.view1 (toFloat << .time) .signal events
 
 
-displayYAML : Dict String Yaml.Value -> Element Msg
+displayYAML : Maybe (Graph FalconProcessor ()) -> Element Msg
 displayYAML yaml =
     el
         [ width <| fillPortion 2
         , height <| maximum 800 fill
         , Background.color (rgb255 150 150 150)
+        , centerX
+        , centerY
         ]
     <|
-        case Dict.toList yaml of
-            [] ->
+        case yaml of
+            Nothing ->
                 fileSelect
 
-            values ->
-                multiline
-                    [ height <| maximum 800 fill ]
-                    { onChange = \_ -> Noop
-                    , text = String.join ", " (List.map first values)
-                    , placeholder = Nothing
-                    , label = labelAbove [] (text "YAML")
-                    , spellcheck = False
-                    }
+            Just graph ->
+                html <| DrawGraph.drawGraph
+
+
+
+-- html <|
+--     TypedSvg.svg [ viewBox 0 0 800 400 ]
+--         [ TypedSvg.g [ class [ "links" ] ] <|
+--             List.map (linkElement graph) <|
+--                 Graph.edges graph
+--         , TypedSvg.g [ class [ "nodes" ] ] <|
+--             List.map nodeElement <|
+--                 Graph.vertices graph
+--         ]
+-- linkElement : Graph FalconProcessor () -> Edge FalconProcessor () -> Svg msg
+-- linkElement graph edge =
+--     let
+--         source
+--     in
+--         TypedSvg.line
+--             [ strokeWidth 1
+--             , stroke <| Paint <| Color.rgba 0.8 0 0 0.5
+--             , x1 source.x
+--             , y1 source.y
+--             , x2 target.x
+--             , y2 target.y
+--             ]
+--             []
+-- multiline
+--     [ height <| maximum 800 fill ]
+--     { onChange = \_ -> Noop
+--     , text = String.join ", " (Graph.vertices graph |> List.map .name)
+--     , placeholder = Nothing
+--     , label = labelAbove [] (text "Falcon Graph")
+--     , spellcheck = False
+--     }
 
 
 inputButton : String -> Msg -> Element Msg
@@ -290,29 +337,192 @@ statusBar status =
         [ el [ alignLeft ] (text statusMessage) ]
 
 
+type FalconProcessorClass
+    = NlxPureReader
+    | NlxReader
+    | NlxParser
+    | FileSerializer
+    | ZMQSerializer
+    | MultiChannelFilter
+    | EventFilter
+    | Distributor
+    | RippleDetector
+    | EventLogger
+    | SerialOutput
+    | DummySink
+    | EventSource
+    | EventConverter
+    | UnknownProcessor String
+
+
 type alias FalconProcessor =
-    { name : String
-    , rest : String
+    { class : FalconProcessorClass
+    , name : String
     }
 
 
-decodeFalcon : Yaml.Decoder (Dict String Yaml.Value)
+falconProcessorClasses : Dict.Dict String FalconProcessorClass
+falconProcessorClasses =
+    Dict.fromList
+        [ ( "NlXPureReader", NlxPureReader )
+        , ( "NlxReader", NlxReader )
+        , ( "NlxParser", NlxParser )
+        , ( "FileSerializer", FileSerializer )
+        , ( "ZMQSerializer", ZMQSerializer )
+        , ( "MultiChannelFilter", MultiChannelFilter )
+        , ( "EventFilter", EventFilter )
+        , ( "Distributor", Distributor )
+        , ( "RippleDetector", RippleDetector )
+        , ( "EventLogger", EventLogger )
+        , ( "SerialOutput", SerialOutput )
+        , ( "DummySink", DummySink )
+        , ( "EventSource", EventSource )
+        , ( "EventConverter", EventConverter )
+        ]
+
+
+stringToProcessor : String -> String -> FalconProcessor
+stringToProcessor className =
+    case Dict.get className falconProcessorClasses of
+        Just class ->
+            FalconProcessor class
+
+        Nothing ->
+            FalconProcessor (UnknownProcessor className)
+
+
+processorClassToString : FalconProcessorClass -> String
+processorClassToString class =
+    let
+        unknownName : String
+        unknownName =
+            case class of
+                UnknownProcessor name ->
+                    ": " ++ name
+
+                _ ->
+                    ""
+    in
+    Dict.toList falconProcessorClasses
+        |> List.filter (\( _, c ) -> c == class)
+        |> List.map Tuple.first
+        |> List.head
+        |> Maybe.withDefault ("Unknown Processor" ++ unknownName)
+
+
+
+-- type alias FalconGraph =
+--     { processors : List FalconProcessor
+--     , connections : List ( String, String )
+--     }
+
+
+decodeFalcon : Yaml.Decoder (Graph FalconProcessor ())
 decodeFalcon =
-    Yaml.field "processors" <|
-        Yaml.dict Yaml.value
+    let
+        makeEdge :
+            Maybe FalconProcessor
+            -> Maybe FalconProcessor
+            -> Maybe (Edge FalconProcessor ())
+        makeEdge from to =
+            case from of
+                Just fromNode ->
+                    case to of
+                        Just toNode ->
+                            Just (Edge fromNode toNode ())
+
+                        Nothing ->
+                            Nothing
+
+                Nothing ->
+                    Nothing
+
+        toGraph :
+            { processors : Dict.Dict String FalconProcessor
+            , connections : List ( String, String )
+            }
+            -> Yaml.Decoder (Graph FalconProcessor ())
+        toGraph def =
+            let
+                edges =
+                    def.connections
+                        |> List.map
+                            (\( from, to ) ->
+                                makeEdge (Dict.get from def.processors) (Dict.get to def.processors)
+                            )
+            in
+            if List.member Nothing edges then
+                Yaml.fail "connections do not agree with processors"
+
+            else
+                Yaml.succeed <|
+                    Graph.fromVerticesAndEdges
+                        (def.processors
+                            |> Dict.toList
+                            |> List.map (\( _, proc ) -> proc)
+                        )
+                        (edges
+                            |> List.filterMap identity
+                        )
+    in
+    Yaml.map2 (\proc conn -> { processors = proc, connections = conn })
+        (Yaml.field "processors" decodeProcessors)
+        (Yaml.field "connections" decodeConnections)
+        |> Yaml.andThen toGraph
 
 
-pairsToProcessors : List ( String, String ) -> List FalconProcessor
-pairsToProcessors processors =
-    List.map (\( name, rest ) -> { name = name, rest = rest }) processors
+decodeConnections : Yaml.Decoder (List ( String, String ))
+decodeConnections =
+    let
+        listToTuple : List String -> Maybe ( String, String )
+        listToTuple strs =
+            case strs of
+                fst :: snd :: [] ->
+                    Just ( String.trim fst, String.trim snd )
+
+                _ ->
+                    Nothing
+
+        split : String -> Yaml.Decoder ( String, String )
+        split s =
+            let
+                procPair =
+                    String.split "=" s
+                        |> List.map (String.split "." >> List.head)
+                        |> List.filterMap identity
+            in
+            case listToTuple procPair of
+                Just pair ->
+                    Yaml.succeed pair
+
+                _ ->
+                    Yaml.fail ("Cannot determine connections from '" ++ s ++ "'")
+    in
+    Yaml.list (Yaml.string |> Yaml.andThen split)
 
 
+decodeProcessors : Yaml.Decoder (Dict.Dict String FalconProcessor)
+decodeProcessors =
+    let
+        spread : FalconProcessor -> List FalconProcessor
+        spread p =
+            extractNames p.name
+                |> List.map (\name -> FalconProcessor p.class name)
 
--- decodeProcessor : Yaml.Decoder FalconProcessor
--- decodeProcessor =
---     Yaml.succeed { name = "", rest = "" }
--- Message decoder
--- Example:
+        dc :
+            Dict.Dict String (String -> FalconProcessor)
+            -> Yaml.Decoder (Dict.Dict String FalconProcessor)
+        dc d =
+            Dict.toList d
+                |> List.map (\( name, ctor ) -> (ctor >> spread) name)
+                |> ListExtra.andThen identity
+                |> List.map (\p -> ( p.name, p ))
+                |> Dict.fromList
+                |> Yaml.succeed
+    in
+    Yaml.dict
+        (Yaml.field "class" <| Yaml.map stringToProcessor Yaml.string)
+        |> Yaml.andThen dc
 
 
 decodeMessage : Json.Decoder FalconMessage
