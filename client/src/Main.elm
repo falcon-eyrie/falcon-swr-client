@@ -1,21 +1,16 @@
 port module Main exposing (..)
 
--- import TypedSvg
--- import TypedSvg.Attributes exposing (class, viewBox, stroke)
--- import TypedSvg.Attributes.InPx exposing (strokeWidth, x1, x2, y1, y2)
--- import TypedSvg.Types exposing (Paint(..))
--- import Color exposing (Color)
-
 import Browser
+import Color
 import Dict
-import DrawGraph
 import Element exposing (..)
 import Element.Background as Background
 import Element.Font as Font
-import Element.Input exposing (button, labelAbove, multiline)
+import Element.Input exposing (button)
 import File exposing (File)
 import File.Select as Select
-import Graph exposing (Edge, Graph)
+import Force
+import Graph exposing (Edge, Graph, Node)
 import Html
 import Html.Events
 import Json.Decode as Json
@@ -24,6 +19,16 @@ import List.Extra as ListExtra
 import ProcessorNameParser exposing (extractNames)
 import Task
 import Time
+import TypedSvg exposing (circle, g, line, svg)
+import TypedSvg.Attributes
+    exposing
+        ( class
+        , stroke
+        , viewBox
+        )
+import TypedSvg.Attributes.InPx exposing (cx, cy, r, strokeWidth, x1, x2, y1, y2)
+import TypedSvg.Core exposing (Svg)
+import TypedSvg.Types exposing (Paint(..))
 import Yaml.Decode as Yaml
 
 
@@ -65,7 +70,7 @@ type alias Model =
     { menu : Bool
     , status : AppStatus
     , events : List RippleEvent
-    , graph : Maybe (Graph FalconProcessor ())
+    , graph : Maybe (Graph Entity ())
     , log : List LogEntry
     }
 
@@ -249,7 +254,7 @@ mainPlot events =
             LineChart.view1 (toFloat << .time) .signal events
 
 
-displayYAML : Maybe (Graph FalconProcessor ()) -> Element Msg
+displayYAML : Maybe (Graph Entity ()) -> Element Msg
 displayYAML yaml =
     el
         [ width <| fillPortion 2
@@ -264,41 +269,52 @@ displayYAML yaml =
                 fileSelect
 
             Just graph ->
-                html <| DrawGraph.drawGraph
+                html <|
+                    svg [ viewBox 0 0 750 800 ]
+                        [ g [ class [ "links" ] ] <| List.map (linkElement graph) <| Graph.edges graph
+                        , g [ class [ "nodes" ] ] <| List.map nodeElement <| Graph.nodes graph
+                        ]
 
 
+linkElement : Graph Entity () -> Edge () -> Svg msg
+linkElement graph edge =
+    let
+        retrieveEntity =
+            Maybe.withDefault
+                (Force.entity 0 (FalconProcessor (UnknownProcessor "") ""))
+                << Maybe.map (.node >> .label)
 
--- html <|
---     TypedSvg.svg [ viewBox 0 0 800 400 ]
---         [ TypedSvg.g [ class [ "links" ] ] <|
---             List.map (linkElement graph) <|
---                 Graph.edges graph
---         , TypedSvg.g [ class [ "nodes" ] ] <|
---             List.map nodeElement <|
---                 Graph.vertices graph
---         ]
--- linkElement : Graph FalconProcessor () -> Edge FalconProcessor () -> Svg msg
--- linkElement graph edge =
---     let
---         source
---     in
---         TypedSvg.line
---             [ strokeWidth 1
---             , stroke <| Paint <| Color.rgba 0.8 0 0 0.5
---             , x1 source.x
---             , y1 source.y
---             , x2 target.x
---             , y2 target.y
---             ]
---             []
--- multiline
---     [ height <| maximum 800 fill ]
---     { onChange = \_ -> Noop
---     , text = String.join ", " (Graph.vertices graph |> List.map .name)
---     , placeholder = Nothing
---     , label = labelAbove [] (text "Falcon Graph")
---     , spellcheck = False
---     }
+        source =
+            retrieveEntity <| Graph.get edge.from graph
+
+        target =
+            retrieveEntity <| Graph.get edge.to graph
+    in
+    line
+        [ strokeWidth 1
+        , stroke <| Paint Color.blue
+        , x1 source.x
+        , y1 source.y
+        , x2 target.x
+        , y2 target.y
+        ]
+        []
+
+
+nodeElement : Node Entity -> Svg msg
+nodeElement node =
+    let
+        _ =
+            Debug.log "node" node
+    in
+    circle
+        [ r 12
+        , cx node.label.x
+        , cy node.label.y
+        , TypedSvg.Attributes.fill <| PaintNone
+        , stroke <| Paint <| Color.red
+        ]
+        []
 
 
 inputButton : String -> Msg -> Element Msg
@@ -361,6 +377,10 @@ type alias FalconProcessor =
     }
 
 
+type alias Entity =
+    Force.Entity Int { value : FalconProcessor }
+
+
 falconProcessorClasses : Dict.Dict String FalconProcessorClass
 falconProcessorClasses =
     Dict.fromList
@@ -410,56 +430,66 @@ processorClassToString class =
         |> Maybe.withDefault ("Unknown Processor" ++ unknownName)
 
 
-
--- type alias FalconGraph =
---     { processors : List FalconProcessor
---     , connections : List ( String, String )
---     }
-
-
-decodeFalcon : Yaml.Decoder (Graph FalconProcessor ())
+decodeFalcon : Yaml.Decoder (Graph Entity ())
 decodeFalcon =
     let
         makeEdge :
-            Maybe FalconProcessor
-            -> Maybe FalconProcessor
-            -> Maybe (Edge FalconProcessor ())
+            Maybe Entity
+            -> Maybe Entity
+            -> Maybe (Edge ())
         makeEdge from to =
-            case from of
-                Just fromNode ->
-                    case to of
-                        Just toNode ->
-                            Just (Edge fromNode toNode ())
-
-                        Nothing ->
-                            Nothing
-
-                Nothing ->
-                    Nothing
+            Maybe.andThen
+                (\fromNode ->
+                    Maybe.map
+                        (\toNode -> Edge fromNode.id toNode.id ())
+                        to
+                )
+                from
 
         toGraph :
-            { processors : Dict.Dict String FalconProcessor
+            { processors : Dict.Dict String Entity
             , connections : List ( String, String )
             }
-            -> Yaml.Decoder (Graph FalconProcessor ())
+            -> Yaml.Decoder (Graph Entity ())
         toGraph def =
             let
                 edges =
                     def.connections
                         |> List.map
                             (\( from, to ) ->
-                                makeEdge (Dict.get from def.processors) (Dict.get to def.processors)
+                                makeEdge
+                                    (Dict.get from def.processors)
+                                    (Dict.get to def.processors)
                             )
+
+                links =
+                    edges
+                        |> List.filterMap identity
+                        |> List.map
+                            (\{ from, to } ->
+                                { source = from
+                                , target = to
+                                , distance = 30
+                                , strength = Nothing
+                                }
+                            )
+
+                forces =
+                    [ Force.customLinks 1 links
+                    , Force.manyBodyStrength -30 <| List.map .id <| Dict.values def.processors
+                    , Force.center 350 400
+                    ]
             in
             if List.member Nothing edges then
                 Yaml.fail "connections do not agree with processors"
 
             else
                 Yaml.succeed <|
-                    Graph.fromVerticesAndEdges
+                    Graph.fromNodesAndEdges
                         (def.processors
-                            |> Dict.toList
-                            |> List.map (\( _, proc ) -> proc)
+                            |> Dict.values
+                            |> Force.computeSimulation (Force.simulation forces)
+                            |> List.map (\node -> Node node.id node)
                         )
                         (edges
                             |> List.filterMap identity
@@ -501,7 +531,7 @@ decodeConnections =
     Yaml.list (Yaml.string |> Yaml.andThen split)
 
 
-decodeProcessors : Yaml.Decoder (Dict.Dict String FalconProcessor)
+decodeProcessors : Yaml.Decoder (Dict.Dict String Entity)
 decodeProcessors =
     let
         spread : FalconProcessor -> List FalconProcessor
@@ -509,20 +539,20 @@ decodeProcessors =
             extractNames p.name
                 |> List.map (\name -> FalconProcessor p.class name)
 
-        dc :
+        constructProcessors :
             Dict.Dict String (String -> FalconProcessor)
-            -> Yaml.Decoder (Dict.Dict String FalconProcessor)
-        dc d =
+            -> Yaml.Decoder (Dict.Dict String Entity)
+        constructProcessors d =
             Dict.toList d
                 |> List.map (\( name, ctor ) -> (ctor >> spread) name)
                 |> ListExtra.andThen identity
-                |> List.map (\p -> ( p.name, p ))
+                |> List.indexedMap (\i p -> ( p.name, Force.entity i (FalconProcessor p.class p.name) ))
                 |> Dict.fromList
                 |> Yaml.succeed
     in
     Yaml.dict
         (Yaml.field "class" <| Yaml.map stringToProcessor Yaml.string)
-        |> Yaml.andThen dc
+        |> Yaml.andThen constructProcessors
 
 
 decodeMessage : Json.Decoder FalconMessage
@@ -587,7 +617,7 @@ decodeEventsMessage =
 
 
 
--- SUBSCROPTIONS
+-- SUBSCRIPTIONS
 
 
 port sendMessage : String -> Cmd msg
