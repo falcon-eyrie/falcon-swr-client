@@ -19,16 +19,19 @@ import List.Extra as ListExtra
 import ProcessorNameParser exposing (extractNames)
 import Task
 import Time
-import TypedSvg exposing (circle, g, line, svg)
+import TypedSvg exposing (circle, g, line, svg, text_, title)
 import TypedSvg.Attributes
     exposing
         ( class
+        , dy
         , stroke
+        , textAnchor
+        , transform
         , viewBox
         )
 import TypedSvg.Attributes.InPx exposing (cx, cy, r, strokeWidth, x1, x2, y1, y2)
 import TypedSvg.Core exposing (Svg)
-import TypedSvg.Types exposing (Paint(..))
+import TypedSvg.Types exposing (AnchorAlignment(..), Paint(..), Transform(..), em)
 import Yaml.Decode as Yaml
 
 
@@ -271,8 +274,15 @@ displayYAML yaml =
             Just graph ->
                 html <|
                     svg [ viewBox 0 0 750 800 ]
-                        [ g [ class [ "links" ] ] <| List.map (linkElement graph) <| Graph.edges graph
-                        , g [ class [ "nodes" ] ] <| List.map nodeElement <| Graph.nodes graph
+                        [ g [ class [ "links" ] ] <|
+                            List.map (linkElement graph) <|
+                                Graph.edges graph
+                        , g [ class [ "nodes" ] ] <|
+                            List.map nodeElement <|
+                                Graph.nodes graph
+                        , g [ class [ "labels" ] ] <|
+                            List.map labelElement <|
+                                Graph.nodes graph
                         ]
 
 
@@ -303,18 +313,31 @@ linkElement graph edge =
 
 nodeElement : Node Entity -> Svg msg
 nodeElement node =
-    let
-        _ =
-            Debug.log "node" node
-    in
     circle
-        [ r 12
+        [ r 15
         , cx node.label.x
         , cy node.label.y
         , TypedSvg.Attributes.fill <| PaintNone
         , stroke <| Paint <| Color.red
         ]
-        []
+        [ title [] [ Html.text node.label.value.name ]
+
+        --, text_ [] [ TypedSvg.Core.text node.label.value.name ]
+        ]
+
+
+labelElement : Node Entity -> Svg msg
+labelElement node =
+    let
+        ( x, y ) =
+            ( node.label.x, node.label.y )
+    in
+    text_
+        [ transform [ Translate x y ]
+        , dy (em 0.35)
+        , textAnchor AnchorMiddle
+        ]
+        [ TypedSvg.Core.text node.label.value.name ]
 
 
 inputButton : String -> Msg -> Element Msg
@@ -469,14 +492,14 @@ decodeFalcon =
                             (\{ from, to } ->
                                 { source = from
                                 , target = to
-                                , distance = 30
+                                , distance = 120
                                 , strength = Nothing
                                 }
                             )
 
                 forces =
                     [ Force.customLinks 1 links
-                    , Force.manyBodyStrength -30 <| List.map .id <| Dict.values def.processors
+                    , Force.manyBodyStrength -120 <| List.map .id <| Dict.values def.processors
                     , Force.center 350 400
                     ]
             in
