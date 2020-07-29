@@ -23,6 +23,7 @@
             "gampleman/elm-visualization": "2.1.1",
             "joakin/elm-canvas": "4.2.1",
             "mdgriffith/elm-ui": "1.1.7",
+            "mpizenberg/elm-pointer-events": "4.0.2",
             "terezka/line-charts": "2.0.1"
         },
         "indirect": {

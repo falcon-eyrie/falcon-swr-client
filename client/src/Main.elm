@@ -1,29 +1,36 @@
 port module Main exposing (..)
 
+import Array exposing (Array)
 import Browser
+import Browser.Events
 import Color
 import Dict
 import Element exposing (..)
 import Element.Background as Background
+import Element.Border as Border
 import Element.Font as Font
 import Element.Input exposing (button)
 import File exposing (File)
 import File.Select as Select
 import Force
 import Graph exposing (Edge, Graph, Node)
-import Html
+import Html exposing (Html)
+import Html.Attributes
 import Html.Events
+import Html.Events.Extra.Mouse as Mouse
 import Json.Decode as Json
 import LineChart
+import LineChart.Dots as Dots
 import List.Extra as ListExtra
 import ProcessorNameParser exposing (extractNames)
 import Task
-import Time
+import Time exposing (toHour, toMinute, toSecond)
 import TypedSvg exposing (circle, g, line, svg, text_, title)
 import TypedSvg.Attributes
     exposing
         ( class
         , dy
+        , fontSize
         , stroke
         , textAnchor
         , transform
@@ -31,7 +38,7 @@ import TypedSvg.Attributes
         )
 import TypedSvg.Attributes.InPx exposing (cx, cy, r, strokeWidth, x1, x2, y1, y2)
 import TypedSvg.Core exposing (Svg)
-import TypedSvg.Types exposing (AnchorAlignment(..), Paint(..), Transform(..), em)
+import TypedSvg.Types exposing (AnchorAlignment(..), Length(..), Paint(..), Transform(..), em)
 import Yaml.Decode as Yaml
 
 
@@ -61,7 +68,7 @@ type LogEntry
 
 type FalconMessage
     = Log LogEntry
-    | Event (List RippleEvent)
+    | Event (Array RippleEvent)
 
 
 type AppStatus
@@ -69,24 +76,35 @@ type AppStatus
     | AppError String
 
 
+type alias DragNode =
+    { start : ( Float, Float )
+    , current : ( Float, Float )
+    , nodeId : Int
+    }
+
+
 type alias Model =
-    { menu : Bool
+    { timeZone : Time.Zone
+    , menu : Bool
     , status : AppStatus
-    , events : List RippleEvent
+    , events : Array RippleEvent
     , graph : Maybe (Graph Entity ())
     , log : List LogEntry
+    , drag : Maybe DragNode
     }
 
 
 init : () -> ( Model, Cmd Msg )
 init _ =
-    ( { menu = False
+    ( { timeZone = Time.utc
+      , menu = False
       , status = AppOk
-      , events = []
+      , events = Array.empty
       , graph = Nothing
       , log = []
+      , drag = Nothing
       }
-    , Cmd.none
+    , Task.perform AdjustTimeZone Time.here
     )
 
 
@@ -96,6 +114,10 @@ type Msg
     | YamlSelected File
     | YamlLoaded String
     | Recv String
+    | DragStart Int ( Float, Float )
+    | DragAt ( Float, Float )
+    | DragEnd ( Float, Float )
+    | AdjustTimeZone Time.Zone
     | Noop
 
 
@@ -135,15 +157,74 @@ update msg model =
                             )
 
         Recv data ->
+            let
+                max : List RippleEvent -> List RippleEvent
+                max evts =
+                    if List.length evts > 10000 then
+                        List.drop (List.length evts - 10000) evts
+
+                    else
+                        evts
+            in
             case Json.decodeString decodeMessage data of
                 Ok (Log log) ->
                     ( { model | log = log :: model.log }, Cmd.none )
 
                 Ok (Event events) ->
-                    ( { model | events = model.events ++ events }, Cmd.none )
+                    ( { model | events = Array.append model.events events }, Cmd.none )
 
                 Err err ->
                     ( { model | status = AppError <| Json.errorToString err }, Cmd.none )
+
+        DragStart nodeId drag ->
+            let
+                _ =
+                    Debug.log "start" drag
+            in
+            ( { model | drag = Just (DragNode drag drag nodeId) }, Cmd.none )
+
+        DragAt position ->
+            let
+                _ =
+                    Debug.log "at" position
+            in
+            case model.drag of
+                Just { start, nodeId } ->
+                    ( { model
+                        | graph =
+                            Maybe.map
+                                (Graph.update nodeId (Maybe.map (moveNode position)))
+                                model.graph
+                        , drag = Just (DragNode start position nodeId)
+                      }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( { model | drag = Nothing }, Cmd.none )
+
+        DragEnd position ->
+            let
+                _ =
+                    Debug.log "at" position
+            in
+            case model.drag of
+                Just { nodeId } ->
+                    ( { model
+                        | graph =
+                            Maybe.map
+                                (Graph.update nodeId (Maybe.map (moveNode position)))
+                                model.graph
+                        , drag = Nothing
+                      }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( { model | drag = Nothing }, Cmd.none )
+
+        AdjustTimeZone zone ->
+            ( { model | timeZone = zone }, Cmd.none )
 
         Noop ->
             ( model, Cmd.none )
@@ -153,7 +234,15 @@ view : Model -> Browser.Document Msg
 view model =
     { title = "Falcon Client"
     , body =
-        [ Element.layout
+        [ Element.layoutWith
+            { options =
+                [ focusStyle
+                    { borderColor = Nothing
+                    , backgroundColor = Nothing
+                    , shadow = Nothing
+                    }
+                ]
+            }
             [ width fill
             , height fill
             ]
@@ -222,8 +311,11 @@ mainApp model =
              else
                 []
             )
-            [ mainPlot model.events
-            , displayYAML model.graph
+            [ displayYAML model.graph
+            , mainPlot model.events
+            , logArea model.timeZone model.log
+
+            -- , window (Window 0 0 150 200 False) [ Html.text "Test" ]
             ]
 
 
@@ -246,22 +338,133 @@ fileSelect =
         inputButton "Load Falcon graph from file" YamlRequested
 
 
-mainPlot : List RippleEvent -> Element Msg
+type alias Window =
+    { x : Float
+    , y : Float
+    , width : Float
+    , height : Float
+    , maximised : Bool
+    }
+
+
+window : Window -> List (Html msg) -> Element msg
+window w children =
+    html <|
+        Html.div
+            [ Html.Attributes.style "position" "absolute"
+            , Html.Attributes.style "left" (String.fromFloat w.x ++ "px")
+            , Html.Attributes.style "top" (String.fromFloat w.y ++ "px")
+            , Html.Attributes.style "width" (String.fromFloat w.width ++ "px")
+            , Html.Attributes.style "height" (String.fromFloat w.height ++ "px")
+            , Html.Attributes.style "background" "lightBlue"
+            ]
+            children
+
+
+mainPlot : Array RippleEvent -> Element Msg
 mainPlot events =
     el
-        [ width <| fillPortion 3
-        , Background.color (rgb255 195 195 190)
+        [ width fill
+        , height fill
+        , Background.color (rgb255 255 255 255)
         ]
-    <|
-        html <|
-            LineChart.view1 (toFloat << .time) .signal events
+        (html <|
+            Html.node "my-line-chart"
+                []
+                []
+        )
+
+
+
+-- let
+--     signalData : List ( Float, Float )
+--     signalData =
+--         events
+--             |> Array.map (\{ time, signal } -> ( toFloat time / 1000000, signal ))
+--             |> Array.toList
+--     thresholdData : List ( Float, Float )
+--     thresholdData =
+--         events
+--             |> Array.map (\{ time, threshold } -> ( toFloat time / 1000000, threshold ))
+--             |> Array.toList
+-- in
+-- el
+--     [ width <| fill
+--     , height fill
+--     , Background.color (rgb255 195 195 190)
+--     ]
+-- <|
+--     html <|
+--         LineChart.view Tuple.first
+--             Tuple.second
+--             [ LineChart.line Color.darkGreen Dots.none "Signal" signalData
+--             , LineChart.line Color.red Dots.none "Threshold" thresholdData
+--             ]
+
+
+logArea : Time.Zone -> List LogEntry -> Element Msg
+logArea timeZone logs =
+    el
+        [ width fill
+        , height (fill |> maximum 855)
+        , alignTop
+        , Background.color (rgb255 255 255 255)
+        , padding 5
+        , scrollbars
+        ]
+        (text <|
+            String.join
+                "\n"
+                (List.map (logEntryToString timeZone) logs)
+        )
+
+
+logEntryToString : Time.Zone -> LogEntry -> String
+logEntryToString timeZone entry =
+    let
+        time : Time.Posix -> String
+        time t =
+            String.fromInt (toHour timeZone t)
+                ++ ":"
+                ++ String.fromInt (toMinute timeZone t)
+                ++ ":"
+                ++ String.fromInt (toSecond timeZone t)
+
+        message : String -> LogMessage -> String
+        message level msg =
+            time msg.time ++ " " ++ level ++ ": " ++ msg.message
+    in
+    case entry of
+        DEBUG msg ->
+            message "DEBUG" msg
+
+        INFO msg ->
+            message "INFO" msg
+
+        STATE msg ->
+            message "STATE" msg
+
+        EVENT msg ->
+            message "EVENT" msg
+
+        UPDATE msg ->
+            message "UPDATE" msg
+
+        WARNING msg ->
+            message "WARNING" msg
+
+        ERROR msg ->
+            message "ERROR" msg
+
+        FATAL msg ->
+            message "FATAL" msg
 
 
 displayYAML : Maybe (Graph Entity ()) -> Element Msg
 displayYAML yaml =
     el
-        [ width <| fillPortion 2
-        , height <| maximum 800 fill
+        [ width <| fill
+        , height fill
         , Background.color (rgb255 150 150 150)
         , centerX
         , centerY
@@ -273,7 +476,10 @@ displayYAML yaml =
 
             Just graph ->
                 html <|
-                    svg [ viewBox 0 0 750 800 ]
+                    svg
+                        [ Html.Attributes.style "display" "block"
+                        , Html.Attributes.style "height" "100%"
+                        ]
                         [ g [ class [ "links" ] ] <|
                             List.map (linkElement graph) <|
                                 Graph.edges graph
@@ -311,19 +517,24 @@ linkElement graph edge =
         []
 
 
-nodeElement : Node Entity -> Svg msg
+nodeElement : Node Entity -> Svg Msg
 nodeElement node =
     circle
         [ r 15
         , cx node.label.x
         , cy node.label.y
-        , TypedSvg.Attributes.fill <| PaintNone
+        , TypedSvg.Attributes.fill <| Paint <| Color.red
         , stroke <| Paint <| Color.red
+        , strokeWidth 7
+        , onMouseDown node.id
         ]
         [ title [] [ Html.text node.label.value.name ]
-
-        --, text_ [] [ TypedSvg.Core.text node.label.value.name ]
         ]
+
+
+onMouseDown : Int -> Html.Attribute Msg
+onMouseDown nodeId =
+    Mouse.onDown (.clientPos >> DragStart nodeId)
 
 
 labelElement : Node Entity -> Svg msg
@@ -336,6 +547,7 @@ labelElement node =
         [ transform [ Translate x y ]
         , dy (em 0.35)
         , textAnchor AnchorMiddle
+        , fontSize <| Em 0.5
         ]
         [ TypedSvg.Core.text node.label.value.name ]
 
@@ -374,6 +586,18 @@ statusBar status =
         , padding 10
         ]
         [ el [ alignLeft ] (text statusMessage) ]
+
+
+moveNode : ( Float, Float ) -> Graph.NodeContext Entity () -> Graph.NodeContext Entity ()
+moveNode ( x, y ) nodeCtx =
+    let
+        node =
+            nodeCtx.node
+
+        nodeValue =
+            nodeCtx.node.label
+    in
+    { nodeCtx | node = { node | label = { nodeValue | x = x, y = y } } }
 
 
 type FalconProcessorClass
@@ -500,7 +724,7 @@ decodeFalcon =
                 forces =
                     [ Force.customLinks 1 links
                     , Force.manyBodyStrength -120 <| List.map .id <| Dict.values def.processors
-                    , Force.center 350 400
+                    , Force.center 250 400
                     ]
             in
             if List.member Nothing edges then
@@ -630,7 +854,7 @@ decodeEventsMessage : Json.Decoder FalconMessage
 decodeEventsMessage =
     Json.field "Events" <|
         Json.map Event
-            (Json.list
+            (Json.array
                 (Json.map3 RippleEvent
                     (Json.field "timestamp" Json.int)
                     (Json.field "signal" Json.float)
@@ -650,8 +874,24 @@ port messageReceiver : (String -> msg) -> Sub msg
 
 
 subscriptions : Model -> Sub Msg
-subscriptions _ =
-    messageReceiver Recv
+subscriptions model =
+    let
+        falconMessages =
+            messageReceiver Recv
+
+        hackFix ( x, y ) =
+            ( x - 10, y - 90 )
+    in
+    case model.drag of
+        Nothing ->
+            falconMessages
+
+        Just _ ->
+            Sub.batch
+                [ Browser.Events.onMouseMove (Json.map (.clientPos >> hackFix >> DragAt) Mouse.eventDecoder)
+                , Browser.Events.onMouseUp (Json.map (.clientPos >> hackFix >> DragEnd) Mouse.eventDecoder)
+                , falconMessages
+                ]
 
 
 main : Program () Model Msg

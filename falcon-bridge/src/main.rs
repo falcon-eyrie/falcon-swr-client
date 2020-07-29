@@ -9,7 +9,7 @@ use warp::Filter;
 const LOG_PORT: i32 = 5556;
 const EVENT_PORT: i32 = 7777;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone)]
 #[repr(C)]
 struct FalconSignal {
     timestamp: u64,
@@ -65,7 +65,32 @@ impl TryFrom<&Vec<String>> for FalconLog {
     }
 }
 
-fn zeromq_handler(channel: mpsc::UnboundedSender<Result<warp::ws::Message, warp::Error>>) {
+fn downsample(buckets: usize, events: Vec<FalconSignal>) -> Vec<FalconSignal> {
+    let chunk_size = events.len() / buckets;
+    let mut downsampled: Vec<FalconSignal> = events
+        .as_slice()
+        .chunks(chunk_size)
+        .flat_map(|chunk| {
+            vec![
+                chunk
+                    .iter()
+                    .max_by(|x, y| x.signal.partial_cmp(&y.signal).unwrap())
+                    .unwrap()
+                    .clone(),
+                chunk
+                    .iter()
+                    .min_by(|x, y| x.signal.partial_cmp(&y.signal).unwrap())
+                    .unwrap()
+                    .clone(),
+            ]
+        })
+        .collect();
+
+    downsampled.sort_unstable_by(|a, b| a.timestamp.cmp(&b.timestamp));
+    downsampled
+}
+
+fn falcon_event_handler(channel: mpsc::UnboundedSender<Result<warp::ws::Message, warp::Error>>) {
     let ctx = zmq::Context::new();
     let logger = ctx.socket(zmq::SUB).unwrap();
     logger
@@ -123,7 +148,7 @@ fn zeromq_handler(channel: mpsc::UnboundedSender<Result<warp::ws::Message, warp:
                 .map(FalconSignal::from)
                 .collect();
             eprintln!("Received {} events", events.len());
-            match serde_json::to_string(&FalconMessage::Events(events)) {
+            match serde_json::to_string(&FalconMessage::Events(downsample(10, events))) {
                 Ok(json) => channel
                     .send(Ok(warp::ws::Message::text(json)))
                     .expect("Failed to send events to channel"),
@@ -139,7 +164,7 @@ async fn user_connected(ws: warp::ws::WebSocket) {
 
     let (tx, rx) = mpsc::unbounded_channel();
     tokio::task::spawn_blocking(|| {
-        zeromq_handler(tx);
+        falcon_event_handler(tx);
     });
 
     tokio::task::spawn(rx.forward(ws_tx));
