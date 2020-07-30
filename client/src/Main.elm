@@ -7,7 +7,6 @@ import Color
 import Dict
 import Element exposing (..)
 import Element.Background as Background
-import Element.Border as Border
 import Element.Font as Font
 import Element.Input exposing (button)
 import File exposing (File)
@@ -19,8 +18,7 @@ import Html.Attributes
 import Html.Events
 import Html.Events.Extra.Mouse as Mouse
 import Json.Decode as Json
-import LineChart
-import LineChart.Dots as Dots
+import Json.Encode
 import List.Extra as ListExtra
 import ProcessorNameParser exposing (extractNames)
 import Task
@@ -34,7 +32,6 @@ import TypedSvg.Attributes
         , stroke
         , textAnchor
         , transform
-        , viewBox
         )
 import TypedSvg.Attributes.InPx exposing (cx, cy, r, strokeWidth, x1, x2, y1, y2)
 import TypedSvg.Core exposing (Svg)
@@ -69,6 +66,8 @@ type LogEntry
 type FalconMessage
     = Log LogEntry
     | Event (Array RippleEvent)
+    | Bridge ConnectionStatus
+    | Response (List String)
 
 
 type AppStatus
@@ -83,10 +82,17 @@ type alias DragNode =
     }
 
 
+type ConnectionStatus
+    = Error String -- Some connection error
+    | NotConnected
+    | Connected
+
+
 type alias Model =
-    { timeZone : Time.Zone
-    , menu : Bool
-    , status : AppStatus
+    { menu : Bool
+    , serverStatus : ConnectionStatus
+    , bridgeStatus : ConnectionStatus
+    , status : AppStatus -- also Bridge status
     , events : Array RippleEvent
     , graph : Maybe (Graph Entity ())
     , log : List LogEntry
@@ -96,15 +102,16 @@ type alias Model =
 
 init : () -> ( Model, Cmd Msg )
 init _ =
-    ( { timeZone = Time.utc
-      , menu = False
+    ( { menu = False
+      , serverStatus = NotConnected
+      , bridgeStatus = NotConnected
       , status = AppOk
       , events = Array.empty
       , graph = Nothing
       , log = []
       , drag = Nothing
       }
-    , Task.perform AdjustTimeZone Time.here
+    , Cmd.none
     )
 
 
@@ -117,7 +124,6 @@ type Msg
     | DragStart Int ( Float, Float )
     | DragAt ( Float, Float )
     | DragEnd ( Float, Float )
-    | AdjustTimeZone Time.Zone
     | Noop
 
 
@@ -164,6 +170,12 @@ update msg model =
                 Ok (Event events) ->
                     ( { model | events = Array.append model.events events }, Cmd.none )
 
+                Ok (Bridge status) ->
+                    ( { model | bridgeStatus = status }, checkServerStatus )
+
+                Ok (Response response) ->
+                    ( { model | serverStatus = fromResponse response }, Cmd.none )
+
                 Err err ->
                     ( { model | status = AppError <| Json.errorToString err }, Cmd.none )
 
@@ -202,11 +214,17 @@ update msg model =
                 Nothing ->
                     ( { model | drag = Nothing }, Cmd.none )
 
-        AdjustTimeZone zone ->
-            ( { model | timeZone = zone }, Cmd.none )
-
         Noop ->
             ( model, Cmd.none )
+
+
+fromResponse : List String -> ConnectionStatus
+fromResponse response =
+    if List.member "OK" response then
+        Connected
+
+    else
+        Error (String.join " " response)
 
 
 view : Model -> Browser.Document Msg
@@ -229,7 +247,7 @@ view model =
                 [ width fill
                 , height fill
                 ]
-                [ topBar model.menu
+                [ topBar model
                 , mainApp model
                 , statusBar model.status
                 ]
@@ -238,8 +256,8 @@ view model =
     }
 
 
-topBar : Bool -> Element Msg
-topBar show_menu_icon =
+topBar : Model -> Element Msg
+topBar model =
     row
         [ width fill
         , alignTop
@@ -252,7 +270,7 @@ topBar show_menu_icon =
             { onPress = Just MainMenu
             , label =
                 text
-                    (if show_menu_icon then
+                    (if model.menu then
                         "X"
 
                      else
@@ -265,10 +283,42 @@ topBar show_menu_icon =
             ]
             (text "Falcon: Ripple Detection")
         , el
-            [ alignRight
-            , Font.color (rgb255 0 255 0)
+            [ alignRight ]
+            (connectionStatus model)
+        ]
+
+
+connectionStatus : Model -> Element Msg
+connectionStatus model =
+    let
+        green =
+            rgb255 50 250 50
+
+        red =
+            rgb255 250 50 50
+
+        bridgeColour =
+            if model.bridgeStatus == Connected then
+                Font.color green
+
+            else
+                Font.color red
+
+        serverColour =
+            if model.serverStatus == Connected then
+                Font.color green
+
+            else
+                Font.color red
+    in
+    row
+        [ spacing 20 ]
+        [ el [ Font.color (rgb255 255 255 255) ] (text "Connection:")
+        , column
+            []
+            [ el [ bridgeColour ] (text "Bridge")
+            , el [ serverColour ] (text "Server")
             ]
-            (text "[ connection status ]")
         ]
 
 
@@ -292,7 +342,7 @@ mainApp model =
             )
             [ displayYAML model.graph
             , mainPlot
-            , logArea model.timeZone model.log
+            , logArea Time.utc model.log
 
             -- , window (Window 0 0 150 200 False) [ Html.text "Test" ]
             ]
@@ -358,7 +408,7 @@ logArea : Time.Zone -> List LogEntry -> Element Msg
 logArea timeZone logs =
     el
         [ width fill
-        , height (fill |> maximum 855)
+        , height (fill |> maximum 850)
         , alignTop
         , Background.color (rgb255 255 255 255)
         , padding 5
@@ -427,6 +477,8 @@ displayYAML yaml =
                 fileSelect
 
             Just graph ->
+                -- ▶
+                -- ⏹
                 html <|
                     svg
                         [ Html.Attributes.style "display" "block"
@@ -759,7 +811,40 @@ decodeMessage =
     Json.oneOf
         [ decodeLogMessage
         , decodeEventsMessage
+        , decodeBridgeStatus
+        , decodeFalconResponse
         ]
+
+
+decodeBridgeStatus : Json.Decoder FalconMessage
+decodeBridgeStatus =
+    let
+        toConnectionStatus : ( Bool, Int, String ) -> Json.Decoder ConnectionStatus
+        toConnectionStatus bridgeStatus =
+            case bridgeStatus of
+                ( True, 1, _ ) ->
+                    Json.succeed Connected
+
+                ( True, _, _ ) ->
+                    Json.succeed NotConnected
+
+                ( _, _, msg ) ->
+                    Json.succeed (Error msg)
+    in
+    Json.field "Bridge" <|
+        Json.map Bridge
+            (Json.map3 (\status ws msg -> ( status, ws, msg ))
+                (Json.field "status" Json.bool)
+                (Json.field "ws" Json.int)
+                (Json.field "message" Json.string)
+                |> Json.andThen toConnectionStatus
+            )
+
+
+decodeFalconResponse : Json.Decoder FalconMessage
+decodeFalconResponse =
+    Json.field "Response" <|
+        Json.map Response (Json.list Json.string)
 
 
 
@@ -816,10 +901,10 @@ decodeEventsMessage =
 
 
 
--- SUBSCRIPTIONS
+-- SUBSCRIPTIONS AND PORTS
 
 
-port sendMessage : String -> Cmd msg
+port sendMessage : Json.Encode.Value -> Cmd msg
 
 
 port messageReceiver : (String -> msg) -> Sub msg
@@ -840,10 +925,25 @@ subscriptions model =
 
         Just _ ->
             Sub.batch
-                [ Browser.Events.onMouseMove (Json.map (.clientPos >> hackFix >> DragAt) Mouse.eventDecoder)
-                , Browser.Events.onMouseUp (Json.map (.clientPos >> hackFix >> DragEnd) Mouse.eventDecoder)
+                [ Browser.Events.onMouseMove
+                    (Json.map (.clientPos >> hackFix >> DragAt) Mouse.eventDecoder)
+                , Browser.Events.onMouseUp
+                    (Json.map (.clientPos >> hackFix >> DragEnd) Mouse.eventDecoder)
                 , falconMessages
                 ]
+
+
+
+-- INTEROP UTILITIES
+
+
+checkServerStatus : Cmd msg
+checkServerStatus =
+    sendMessage (Json.Encode.list identity [ Json.Encode.string "test" ])
+
+
+
+-- MAIN PROGRAM
 
 
 main : Program () Model Msg

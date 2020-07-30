@@ -58,7 +58,7 @@ impl TryFrom<&Vec<String>> for FalconLog {
         match NaiveDateTime::parse_from_str(message[1].as_str(), "%Y/%m/%d %H:%M:%S") {
             Ok(datetime) => Ok(FalconLog {
                 level: message[0].clone(),
-                timestamp: datetime.timestamp(),
+                timestamp: datetime.timestamp() * 1000,
                 message: message[2].clone(),
             }),
 
@@ -133,21 +133,26 @@ fn falcon_event_handler(
         event.as_poll_item(zmq::POLLIN),
         requests.as_poll_item(zmq::POLLIN),
     ];
+
+    let mut requested: bool = false;
     let mut msg = zmq::Message::new();
     loop {
-        match recv.try_recv() {
-            Ok(Ok(client_data)) => match extract_request(client_data) {
-                Ok(text) => {
-                    requests
-                        .send_multipart(text.iter(), 0)
-                        .expect("Failed sending request");
-                    println!("Forwarded: {:?}", text);
-                }
+        if !requested {
+            match recv.try_recv() {
+                Ok(Ok(client_data)) => match extract_request(client_data) {
+                    Ok(text) => {
+                        requests
+                            .send_multipart(text.iter(), 0)
+                            .expect("Failed sending request");
+                        requested = true;
+                        println!("Forwarded: {:?}", text);
+                    }
 
-                _ => eprintln!("Error"),
-            },
-            _ => (),
-        };
+                    _ => eprintln!("Error"),
+                },
+                _ => (),
+            };
+        }
 
         zmq::poll(&mut poll_items, 50).unwrap();
 
@@ -195,6 +200,8 @@ fn falcon_event_handler(
                 .into_iter()
                 .map(|part| String::from_utf8(part).unwrap())
                 .collect();
+            requested = false;
+            println!("Received a reply: {:?}", envelope);
 
             match serde_json::to_string(&FalconMessage::Response(envelope)) {
                 Ok(json) => send
@@ -228,7 +235,6 @@ async fn user_connected(ws: warp::ws::WebSocket) {
         };
         match msg.to_str() {
             Ok(text) => {
-                println!("Received ws msg: {}", text);
                 request_tx
                     .send(Ok(warp::ws::Message::text(text)))
                     .expect("Channel send failed");
@@ -248,7 +254,13 @@ async fn main() {
             ws.on_upgrade(move |websocket: warp::ws::WebSocket| user_connected(websocket))
         });
 
-    let index = warp::path::end().map(warp::reply);
+    let cors = warp::cors()
+        .allow_origin("http://localhost:8000")
+        .allow_methods(vec!["GET"]);
+
+    let index = warp::path::end()
+        .map(warp::reply) //Just respond with 200 OK
+        .with(cors);
 
     let routes = index.or(bridge);
 

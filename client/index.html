@@ -42,7 +42,7 @@
                               data: {
                                 labels: timestamps,
                                 datasets: [
-                                  { label: 'Signal',
+                                  { label: 'Statistics',
                                     backgroundColor: '#fff0',
                                     borderColor: 'darkGreen',
                                     pointRadius: 0,
@@ -60,8 +60,7 @@
                               options: {
                                 responsive: true,
                                 title: {
-                                  display: true,
-                                  text: "Falcon Signal"
+                                  display: false,
                                 },
                                 hover: {
                                   mode: 'nearest',
@@ -92,21 +91,65 @@
     node: document.getElementById('elm')
   });
 
-  const socket = new WebSocket('ws://localhost:7778/bridge/');
+  let socket = null;
+  falcon_sent_a_message = false;
 
-  //app.ports.sendMessage.subscribe((message) => socket.send(message));
+  // Bridge connection status checked every 2 seconds
+  const bridge = window.setInterval(() => {
+    fetch('http://localhost:7778/')
+      .then((response) => {
+        let bridge_status = {'Bridge': {'status': response.ok,
+                                        'ws': socket ? socket.readyState : 3,
+                                        'message': response.statusText}
+                            };
 
-  socket.addEventListener('message', (event) => {
-    const msg = JSON.parse(event.data);
-    if (Object.keys(msg).includes('Events')) {
-      msg['Events'].map((evt) => {
-        timestamps.push(evt.timestamp / 1000000);
-        signalData.push(evt.signal);
-        thresholdData.push(evt.threshold);
+        app.ports.messageReceiver.send(
+          JSON.stringify(bridge_status)
+        );
+
+        if (!socket || socket.readyState > 1) {
+          socket = new WebSocket('ws://localhost:7778/bridge/');
+
+          socket.addEventListener('message', (event) => {
+            falcon_sent_a_message = true;
+            const msg = JSON.parse(event.data);
+            if (Object.keys(msg).includes('Events')) {
+              msg['Events'].map((evt) => {
+                timestamps.push(evt.timestamp / 1000000);
+                signalData.push(evt.signal);
+                thresholdData.push(evt.threshold);
+              });
+              myChart.update();
+            } else {
+              app.ports.messageReceiver.send(event.data);
+            }
+          });
+        }
+      })
+      .catch((error) => {
+        let bridge_status = {'Bridge': {'status': false,
+                                        'ws': socket ? socket.readyState : 3,
+                                        'message': error.toString() }
+                            };
+        app.ports.messageReceiver.send(
+          JSON.stringify(bridge_status)
+        );
       });
-      myChart.update();
+  }, 2 * 1000);
+
+  app.ports.sendMessage.subscribe((message) => {
+    if (socket && socket.readyState === 1) {
+      socket.send(JSON.stringify(message));
+
+      window.setTimeout(() => {
+        if (falcon_sent_a_message) {
+          falcon_sent_a_message = false; // reset
+        } else {
+          app.ports.messageReceiver.send(JSON.stringify({'Response': ['No response']}));
+        }
+      });
     } else {
-      app.ports.messageReceiver.send(event.data);
+      app.ports.messageReceiver.send(JSON.stringify({'Response': ['No response']}));
     }
   });
 </script>
