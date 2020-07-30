@@ -29,7 +29,7 @@ struct FalconLog {
 enum FalconMessage {
     Log(FalconLog),
     Events(Vec<FalconSignal>),
-    Response(Vec<String>),
+    Response(Vec<Vec<String>>),
 }
 
 impl From<&[u8]> for FalconSignal {
@@ -134,18 +134,17 @@ fn falcon_event_handler(
         requests.as_poll_item(zmq::POLLIN),
     ];
 
-    let mut requested: bool = false;
+    let mut requested: Option<Vec<String>> = None;
     let mut msg = zmq::Message::new();
     loop {
-        if !requested {
+        if requested.is_none() {
             match recv.try_recv() {
                 Ok(Ok(client_data)) => match extract_request(client_data) {
                     Ok(text) => {
                         requests
                             .send_multipart(text.iter(), 0)
                             .expect("Failed sending request");
-                        requested = true;
-                        println!("Forwarded: {:?}", text);
+                        requested = Some(text);
                     }
 
                     _ => eprintln!("Error"),
@@ -194,14 +193,18 @@ fn falcon_event_handler(
         }
 
         if poll_items[2].is_readable() {
-            let envelope: Vec<String> = requests
-                .recv_multipart(0)
-                .expect("failed receiving multi-part message")
-                .into_iter()
-                .map(|part| String::from_utf8(part).unwrap())
-                .collect();
-            requested = false;
-            println!("Received a reply: {:?}", envelope);
+            let envelope: Vec<Vec<String>> = match requested {
+                Some(request) => vec![
+                    request,
+                    requests
+                        .recv_multipart(0)
+                        .expect("failed receiving multi-part message")
+                        .into_iter()
+                        .map(|part| String::from_utf8(part).unwrap())
+                        .collect(),
+                ],
+                None => vec![vec![], vec![]],
+            };
 
             match serde_json::to_string(&FalconMessage::Response(envelope)) {
                 Ok(json) => send
@@ -209,6 +212,8 @@ fn falcon_event_handler(
                     .expect("Failed to fwd response"),
                 Err(err) => eprintln!("Err encoding JSON: {}", err),
             }
+
+            requested = None;
         }
     }
 }

@@ -145,11 +145,11 @@
         if (falcon_sent_a_message) {
           falcon_sent_a_message = false; // reset
         } else {
-          app.ports.messageReceiver.send(JSON.stringify({'Response': ['No response']}));
+          app.ports.messageReceiver.send(JSON.stringify({'Response': [message, []]}));
         }
       });
     } else {
-      app.ports.messageReceiver.send(JSON.stringify({'Response': ['No response']}));
+      app.ports.messageReceiver.send(JSON.stringify({'Response': [message, []]}));
     }
   });
 </script>

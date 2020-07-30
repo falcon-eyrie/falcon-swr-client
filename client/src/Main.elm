@@ -67,7 +67,7 @@ type FalconMessage
     = Log LogEntry
     | Event (Array RippleEvent)
     | Bridge ConnectionStatus
-    | Response (List String)
+    | Response (List (List String))
 
 
 type AppStatus
@@ -83,14 +83,26 @@ type alias DragNode =
 
 
 type ConnectionStatus
-    = Error String -- Some connection error
+    = ConnectionError String -- Some connection error
     | NotConnected
     | Connected
 
 
+type ServerStatus
+    = NoConnection
+    | NoGraph
+    | Constructing
+    | Preparing
+    | Ready
+    | Starting
+    | Processing
+    | Stopping
+    | Error
+
+
 type alias Model =
     { menu : Bool
-    , serverStatus : ConnectionStatus
+    , serverStatus : ServerStatus
     , bridgeStatus : ConnectionStatus
     , status : AppStatus -- also Bridge status
     , events : Array RippleEvent
@@ -103,7 +115,7 @@ type alias Model =
 init : () -> ( Model, Cmd Msg )
 init _ =
     ( { menu = False
-      , serverStatus = NotConnected
+      , serverStatus = NoConnection
       , bridgeStatus = NotConnected
       , status = AppOk
       , events = Array.empty
@@ -115,6 +127,11 @@ init _ =
     )
 
 
+type FalconControl
+    = FalconStart
+    | FalconStop
+
+
 type Msg
     = MainMenu
     | YamlRequested
@@ -124,6 +141,7 @@ type Msg
     | DragStart Int ( Float, Float )
     | DragAt ( Float, Float )
     | DragEnd ( Float, Float )
+    | Control FalconControl
     | Noop
 
 
@@ -174,7 +192,7 @@ update msg model =
                     ( { model | bridgeStatus = status }, checkServerStatus )
 
                 Ok (Response response) ->
-                    ( { model | serverStatus = fromResponse response }, Cmd.none )
+                    ( fromResponse model response, Cmd.none )
 
                 Err err ->
                     ( { model | status = AppError <| Json.errorToString err }, Cmd.none )
@@ -214,17 +232,55 @@ update msg model =
                 Nothing ->
                     ( { model | drag = Nothing }, Cmd.none )
 
+        Control control ->
+            ( model, controlServer control )
+
         Noop ->
             ( model, Cmd.none )
 
 
-fromResponse : List String -> ConnectionStatus
-fromResponse response =
-    if List.member "OK" response then
-        Connected
+fromResponse : Model -> List (List String) -> Model
+fromResponse model response =
+    let
+        statusFromString : String -> ServerStatus
+        statusFromString status =
+            case status of
+                "NOGRAPH" ->
+                    NoGraph
 
-    else
-        Error (String.join " " response)
+                "CONSTRUCTING" ->
+                    Constructing
+
+                "PREPARING" ->
+                    Preparing
+
+                "READY" ->
+                    Ready
+
+                "STARTING" ->
+                    Starting
+
+                "PROCESSING" ->
+                    Processing
+
+                "STOPPING" ->
+                    Stopping
+
+                "ERROR" ->
+                    Error
+
+                _ ->
+                    NoConnection
+    in
+    case response of
+        [ _, [] ] ->
+            { model | serverStatus = NoConnection }
+
+        [ [ "graph", "state" ], [ status ] ] ->
+            { model | serverStatus = statusFromString status }
+
+        _ ->
+            model
 
 
 view : Model -> Browser.Document Msg
@@ -305,11 +361,11 @@ connectionStatus model =
                 Font.color red
 
         serverColour =
-            if model.serverStatus == Connected then
-                Font.color green
+            if model.serverStatus == NoConnection then
+                Font.color red
 
             else
-                Font.color red
+                Font.color green
     in
     row
         [ spacing 20 ]
@@ -340,7 +396,7 @@ mainApp model =
              else
                 []
             )
-            [ displayYAML model.graph
+            [ displayYAML model
             , mainPlot
             , logArea Time.utc model.log
 
@@ -462,8 +518,8 @@ logEntryToString timeZone entry =
             message "FATAL" msg
 
 
-displayYAML : Maybe (Graph Entity ()) -> Element Msg
-displayYAML yaml =
+displayYAML : Model -> Element Msg
+displayYAML model =
     el
         [ width <| fill
         , height fill
@@ -472,28 +528,55 @@ displayYAML yaml =
         , centerY
         ]
     <|
-        case yaml of
+        case model.graph of
             Nothing ->
                 fileSelect
 
             Just graph ->
                 -- ▶
                 -- ⏹
-                html <|
-                    svg
-                        [ Html.Attributes.style "display" "block"
-                        , Html.Attributes.style "height" "100%"
+                column
+                    [ height fill
+                    , width fill
+                    ]
+                    [ row
+                        [ width fill
+                        , Background.color (rgb255 0 0 0)
+                        , padding 5
+                        , spacing 10
+                        , Font.color (rgb255 255 255 255)
                         ]
-                        [ g [ class [ "links" ] ] <|
-                            List.map (linkElement graph) <|
-                                Graph.edges graph
-                        , g [ class [ "nodes" ] ] <|
-                            List.map nodeElement <|
-                                Graph.nodes graph
-                        , g [ class [ "labels" ] ] <|
-                            List.map labelElement <|
-                                Graph.nodes graph
+                        [ if model.serverStatus == Processing then
+                            button
+                                []
+                                { label = text "⏹"
+                                , onPress = Just (Control FalconStop)
+                                }
+
+                          else
+                            button
+                                []
+                                { label = text "▶"
+                                , onPress = Just (Control FalconStart)
+                                }
                         ]
+                    , html <|
+                        svg
+                            [ Html.Attributes.style "display" "block"
+                            , Html.Attributes.style "height" "100%"
+                            , Html.Attributes.style "width" "100%"
+                            ]
+                            [ g [ class [ "links" ] ] <|
+                                List.map (linkElement graph) <|
+                                    Graph.edges graph
+                            , g [ class [ "nodes" ] ] <|
+                                List.map nodeElement <|
+                                    Graph.nodes graph
+                            , g [ class [ "labels" ] ] <|
+                                List.map labelElement <|
+                                    Graph.nodes graph
+                            ]
+                    ]
 
 
 linkElement : Graph Entity () -> Edge () -> Svg msg
@@ -829,7 +912,7 @@ decodeBridgeStatus =
                     Json.succeed NotConnected
 
                 ( _, _, msg ) ->
-                    Json.succeed (Error msg)
+                    Json.succeed (ConnectionError msg)
     in
     Json.field "Bridge" <|
         Json.map Bridge
@@ -844,7 +927,7 @@ decodeBridgeStatus =
 decodeFalconResponse : Json.Decoder FalconMessage
 decodeFalconResponse =
     Json.field "Response" <|
-        Json.map Response (Json.list Json.string)
+        Json.map Response (Json.list (Json.list Json.string))
 
 
 
@@ -917,7 +1000,7 @@ subscriptions model =
             messageReceiver Recv
 
         hackFix ( x, y ) =
-            ( x - 10, y - 90 )
+            ( x - 10, y - 140 )
     in
     case model.drag of
         Nothing ->
@@ -939,7 +1022,26 @@ subscriptions model =
 
 checkServerStatus : Cmd msg
 checkServerStatus =
-    sendMessage (Json.Encode.list identity [ Json.Encode.string "test" ])
+    sendMessage
+        (Json.Encode.list identity
+            [ Json.Encode.string "graph"
+            , Json.Encode.string "state"
+            ]
+        )
+
+
+controlServer : FalconControl -> Cmd msg
+controlServer command =
+    let
+        action =
+            case command of
+                FalconStart ->
+                    Json.Encode.string "start"
+
+                FalconStop ->
+                    Json.Encode.string "stop"
+    in
+    sendMessage (Json.Encode.list identity [ Json.Encode.string "graph", action ])
 
 
 
