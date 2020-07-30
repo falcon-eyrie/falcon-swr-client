@@ -6,6 +6,7 @@ use std::convert::TryFrom;
 use tokio::sync::mpsc;
 use warp::Filter;
 
+const REQUEST_PORT: i32 = 5555;
 const LOG_PORT: i32 = 5556;
 const EVENT_PORT: i32 = 7777;
 
@@ -28,6 +29,7 @@ struct FalconLog {
 enum FalconMessage {
     Log(FalconLog),
     Events(Vec<FalconSignal>),
+    Response(Vec<String>),
 }
 
 impl From<&[u8]> for FalconSignal {
@@ -90,7 +92,21 @@ fn downsample(buckets: usize, events: Vec<FalconSignal>) -> Vec<FalconSignal> {
     downsampled
 }
 
-fn falcon_event_handler(channel: mpsc::UnboundedSender<Result<warp::ws::Message, warp::Error>>) {
+fn extract_request(msg: warp::ws::Message) -> serde_json::Result<Vec<String>> {
+    match msg.to_str() {
+        Ok(json_text) => {
+            let value: Vec<String> = serde_json::from_str(json_text)?;
+            Ok(value)
+        }
+        _ => Err(serde::ser::Error::custom("Error extracting message")),
+    }
+}
+
+fn falcon_event_handler(
+    send: mpsc::UnboundedSender<Result<warp::ws::Message, warp::Error>>,
+    mut recv: mpsc::UnboundedReceiver<Result<warp::ws::Message, warp::Error>>,
+) {
+    println!("In 0mq event handler");
     let ctx = zmq::Context::new();
     let logger = ctx.socket(zmq::SUB).unwrap();
     logger
@@ -106,14 +122,34 @@ fn falcon_event_handler(channel: mpsc::UnboundedSender<Result<warp::ws::Message,
         .expect("failed to connect events");
     event.set_subscribe(b"").expect("failed subscribing events");
 
+    let requests = ctx.socket(zmq::REQ).unwrap();
+    requests
+        .connect(format!("tcp://localhost:{}", REQUEST_PORT).as_str())
+        .expect("failed to connect to requests");
+
     println!("Waiting for messages...");
     let mut poll_items = [
         logger.as_poll_item(zmq::POLLIN),
         event.as_poll_item(zmq::POLLIN),
+        requests.as_poll_item(zmq::POLLIN),
     ];
     let mut msg = zmq::Message::new();
     loop {
-        zmq::poll(&mut poll_items, -1).unwrap();
+        match recv.try_recv() {
+            Ok(Ok(client_data)) => match extract_request(client_data) {
+                Ok(text) => {
+                    requests
+                        .send_multipart(text.iter(), 0)
+                        .expect("Failed sending request");
+                    println!("Forwarded: {:?}", text);
+                }
+
+                _ => eprintln!("Error"),
+            },
+            _ => (),
+        };
+
+        zmq::poll(&mut poll_items, 50).unwrap();
 
         if poll_items[0].is_readable() {
             let envelope: Vec<String> = logger
@@ -125,17 +161,13 @@ fn falcon_event_handler(channel: mpsc::UnboundedSender<Result<warp::ws::Message,
 
             match FalconLog::try_from(&envelope) {
                 Ok(msg) => match serde_json::to_string(&FalconMessage::Log(msg)) {
-                    Ok(json) => channel
+                    Ok(json) => send
                         .send(Ok(warp::ws::Message::text(json)))
                         .expect("Failed to send logs to channel"),
                     Err(err) => println!("Err encoding JSON: {}", err),
                 },
 
                 Err(err) => println!("Error converting FalconLog: {}", err),
-            }
-
-            if envelope[0] == "FATAL_SIGNAL" {
-                break;
             }
         }
 
@@ -149,10 +181,26 @@ fn falcon_event_handler(channel: mpsc::UnboundedSender<Result<warp::ws::Message,
                 .collect();
             eprintln!("Received {} events", events.len());
             match serde_json::to_string(&FalconMessage::Events(downsample(10, events))) {
-                Ok(json) => channel
+                Ok(json) => send
                     .send(Ok(warp::ws::Message::text(json)))
                     .expect("Failed to send events to channel"),
                 Err(err) => println!("Error encoding JSON: {}", err),
+            }
+        }
+
+        if poll_items[2].is_readable() {
+            let envelope: Vec<String> = requests
+                .recv_multipart(0)
+                .expect("failed receiving multi-part message")
+                .into_iter()
+                .map(|part| String::from_utf8(part).unwrap())
+                .collect();
+
+            match serde_json::to_string(&FalconMessage::Response(envelope)) {
+                Ok(json) => send
+                    .send(Ok(warp::ws::Message::text(json)))
+                    .expect("Failed to fwd response"),
+                Err(err) => eprintln!("Err encoding JSON: {}", err),
             }
         }
     }
@@ -160,24 +208,50 @@ fn falcon_event_handler(channel: mpsc::UnboundedSender<Result<warp::ws::Message,
 
 async fn user_connected(ws: warp::ws::WebSocket) {
     println!("Connected WebSocket");
-    let (ws_tx, _) = ws.split();
+    let (ws_tx, mut ws_rx) = ws.split();
 
-    let (tx, rx) = mpsc::unbounded_channel();
+    let (request_tx, request_rx) = mpsc::unbounded_channel();
+    let (event_tx, event_rx) = mpsc::unbounded_channel();
     tokio::task::spawn_blocking(|| {
-        falcon_event_handler(tx);
+        falcon_event_handler(event_tx, request_rx);
     });
 
-    tokio::task::spawn(rx.forward(ws_tx));
+    tokio::task::spawn(event_rx.forward(ws_tx));
+
+    while let Some(result) = ws_rx.next().await {
+        let msg = match result {
+            Ok(msg) => msg,
+            Err(e) => {
+                eprintln!("websocket error: {}", e);
+                break;
+            }
+        };
+        match msg.to_str() {
+            Ok(text) => {
+                println!("Received ws msg: {}", text);
+                request_tx
+                    .send(Ok(warp::ws::Message::text(text)))
+                    .expect("Channel send failed");
+            }
+            Err(_) => {
+                println!("Received non-text msg: {:?}", msg);
+            }
+        };
+    }
 }
 
 #[tokio::main]
 async fn main() {
-    let bridge_route = warp::path("bridge")
+    let bridge = warp::path("bridge")
         .and(warp::ws())
         .map(|ws: warp::ws::Ws| {
             ws.on_upgrade(move |websocket: warp::ws::WebSocket| user_connected(websocket))
         });
 
+    let index = warp::path::end().map(warp::reply);
+
+    let routes = index.or(bridge);
+
     println!("Serving...");
-    warp::serve(bridge_route).run(([127, 0, 0, 1], 7778)).await;
+    warp::serve(routes).run(([127, 0, 0, 1], 7778)).await;
 }

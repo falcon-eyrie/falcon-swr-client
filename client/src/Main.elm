@@ -157,15 +157,6 @@ update msg model =
                             )
 
         Recv data ->
-            let
-                max : List RippleEvent -> List RippleEvent
-                max evts =
-                    if List.length evts > 10000 then
-                        List.drop (List.length evts - 10000) evts
-
-                    else
-                        evts
-            in
             case Json.decodeString decodeMessage data of
                 Ok (Log log) ->
                     ( { model | log = log :: model.log }, Cmd.none )
@@ -177,17 +168,9 @@ update msg model =
                     ( { model | status = AppError <| Json.errorToString err }, Cmd.none )
 
         DragStart nodeId drag ->
-            let
-                _ =
-                    Debug.log "start" drag
-            in
             ( { model | drag = Just (DragNode drag drag nodeId) }, Cmd.none )
 
         DragAt position ->
-            let
-                _ =
-                    Debug.log "at" position
-            in
             case model.drag of
                 Just { start, nodeId } ->
                     ( { model
@@ -204,10 +187,6 @@ update msg model =
                     ( { model | drag = Nothing }, Cmd.none )
 
         DragEnd position ->
-            let
-                _ =
-                    Debug.log "at" position
-            in
             case model.drag of
                 Just { nodeId } ->
                     ( { model
@@ -312,7 +291,7 @@ mainApp model =
                 []
             )
             [ displayYAML model.graph
-            , mainPlot model.events
+            , mainPlot
             , logArea model.timeZone model.log
 
             -- , window (Window 0 0 150 200 False) [ Html.text "Test" ]
@@ -335,7 +314,7 @@ mainMenu =
 fileSelect : Element Msg
 fileSelect =
     el [ centerX, centerY ] <|
-        inputButton "Load Falcon graph from file" YamlRequested
+        inputButton "Load graph from file" YamlRequested
 
 
 type alias Window =
@@ -361,8 +340,8 @@ window w children =
             children
 
 
-mainPlot : Array RippleEvent -> Element Msg
-mainPlot events =
+mainPlot : Element Msg
+mainPlot =
     el
         [ width fill
         , height fill
@@ -373,33 +352,6 @@ mainPlot events =
                 []
                 []
         )
-
-
-
--- let
---     signalData : List ( Float, Float )
---     signalData =
---         events
---             |> Array.map (\{ time, signal } -> ( toFloat time / 1000000, signal ))
---             |> Array.toList
---     thresholdData : List ( Float, Float )
---     thresholdData =
---         events
---             |> Array.map (\{ time, threshold } -> ( toFloat time / 1000000, threshold ))
---             |> Array.toList
--- in
--- el
---     [ width <| fill
---     , height fill
---     , Background.color (rgb255 195 195 190)
---     ]
--- <|
---     html <|
---         LineChart.view Tuple.first
---             Tuple.second
---             [ LineChart.line Color.darkGreen Dots.none "Signal" signalData
---             , LineChart.line Color.red Dots.none "Threshold" thresholdData
---             ]
 
 
 logArea : Time.Zone -> List LogEntry -> Element Msg
@@ -465,7 +417,7 @@ displayYAML yaml =
     el
         [ width <| fill
         , height fill
-        , Background.color (rgb255 150 150 150)
+        , Background.color (rgb255 255 255 255)
         , centerX
         , centerY
         ]
