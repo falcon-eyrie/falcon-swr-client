@@ -94,7 +94,7 @@
   let socket = null;
   falcon_sent_a_message = false;
 
-  // Bridge connection status checked every 2 seconds
+  // Bridge connection status
   const bridge = window.setInterval(() => {
     fetch('http://localhost:7778/')
       .then((response) => {
@@ -114,11 +114,20 @@
             falcon_sent_a_message = true;
             const msg = JSON.parse(event.data);
             if (Object.keys(msg).includes('Events')) {
+              let update = (array, val) => array.push(val);
+              if (timestamps.length > 50000) {
+                update = (array, val) => {
+                  array.shift();
+                  array.push(val);
+                };
+              }
+
               msg['Events'].map((evt) => {
-                timestamps.push(evt.timestamp / 1000000);
-                signalData.push(evt.signal);
-                thresholdData.push(evt.threshold);
+                update(timestamps, evt.timestamp / 1000000);
+                update(signalData, evt.signal);
+                update(thresholdData, evt.threshold);
               });
+
               myChart.update();
             } else {
               app.ports.messageReceiver.send(event.data);
@@ -135,21 +144,24 @@
           JSON.stringify(bridge_status)
         );
       });
-  }, 2 * 1000);
+  }, 2 * 1000); // Bridge connection status checked every 2 seconds
+
+  function emptyResponse(request) {
+    return JSON.stringify({'Response': [request, []]});
+  }
 
   app.ports.sendMessage.subscribe((message) => {
     if (socket && socket.readyState === 1) {
       socket.send(JSON.stringify(message));
 
       window.setTimeout(() => {
-        if (falcon_sent_a_message) {
-          falcon_sent_a_message = false; // reset
-        } else {
-          app.ports.messageReceiver.send(JSON.stringify({'Response': [message, []]}));
+        if (!falcon_sent_a_message) {
+          app.ports.messageReceiver.send(emptyResponse(message));
         }
-      });
+        falcon_sent_a_message = false; // reset
+      }, 1000); // Server has 1 second to respond
     } else {
-      app.ports.messageReceiver.send(JSON.stringify({'Response': [message, []]}));
+      app.ports.messageReceiver.send(emptyResponse(message));
     }
   });
 </script>

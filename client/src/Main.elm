@@ -23,7 +23,7 @@ import List.Extra as ListExtra
 import ProcessorNameParser exposing (extractNames)
 import Task
 import Time exposing (toHour, toMinute, toSecond)
-import TypedSvg exposing (circle, g, line, svg, text_, title)
+import TypedSvg exposing (circle, g, line, rect, svg, text_, title)
 import TypedSvg.Attributes
     exposing
         ( class
@@ -67,7 +67,7 @@ type FalconMessage
     = Log LogEntry
     | Event (Array RippleEvent)
     | Bridge ConnectionStatus
-    | Response (List (List String))
+    | Response ( List String, List String )
 
 
 type AppStatus
@@ -239,7 +239,7 @@ update msg model =
             ( model, Cmd.none )
 
 
-fromResponse : Model -> List (List String) -> Model
+fromResponse : Model -> ( List String, List String ) -> Model
 fromResponse model response =
     let
         statusFromString : String -> ServerStatus
@@ -273,10 +273,10 @@ fromResponse model response =
                     NoConnection
     in
     case response of
-        [ _, [] ] ->
+        ( _, [] ) ->
             { model | serverStatus = NoConnection }
 
-        [ [ "graph", "state" ], [ status ] ] ->
+        ( [ "graph", "state" ], [ status ] ) ->
             { model | serverStatus = statusFromString status }
 
         _ ->
@@ -464,7 +464,7 @@ logArea : Time.Zone -> List LogEntry -> Element Msg
 logArea timeZone logs =
     el
         [ width fill
-        , height (fill |> maximum 850)
+        , height (fill |> maximum 844)
         , alignTop
         , Background.color (rgb255 255 255 255)
         , padding 5
@@ -484,9 +484,9 @@ logEntryToString timeZone entry =
         time t =
             String.fromInt (toHour timeZone t)
                 ++ ":"
-                ++ String.fromInt (toMinute timeZone t)
+                ++ (String.padLeft 2 '0' <| String.fromInt (toMinute timeZone t))
                 ++ ":"
-                ++ String.fromInt (toSecond timeZone t)
+                ++ (String.padLeft 2 '0' <| String.fromInt (toSecond timeZone t))
 
         message : String -> LogMessage -> String
         message level msg =
@@ -533,8 +533,6 @@ displayYAML model =
                 fileSelect
 
             Just graph ->
-                -- ▶
-                -- ⏹
                 column
                     [ height fill
                     , width fill
@@ -606,10 +604,12 @@ linkElement graph edge =
 
 nodeElement : Node Entity -> Svg Msg
 nodeElement node =
-    circle
-        [ r 15
-        , cx node.label.x
-        , cy node.label.y
+    rect
+        [ TypedSvg.Attributes.InPx.width 120
+        , TypedSvg.Attributes.InPx.height 18
+        , TypedSvg.Attributes.InPx.rx 3
+        , TypedSvg.Attributes.InPx.x (node.label.x - 60)
+        , TypedSvg.Attributes.InPx.y (node.label.y - 9)
         , TypedSvg.Attributes.fill <| Paint <| Color.red
         , stroke <| Paint <| Color.red
         , strokeWidth 7
@@ -880,7 +880,12 @@ decodeProcessors =
             Dict.toList d
                 |> List.map (\( name, ctor ) -> (ctor >> spread) name)
                 |> ListExtra.andThen identity
-                |> List.indexedMap (\i p -> ( p.name, Force.entity i (FalconProcessor p.class p.name) ))
+                |> List.indexedMap
+                    (\i p ->
+                        ( p.name
+                        , Force.entity i (FalconProcessor p.class p.name)
+                        )
+                    )
                 |> Dict.fromList
                 |> Yaml.succeed
     in
@@ -926,8 +931,22 @@ decodeBridgeStatus =
 
 decodeFalconResponse : Json.Decoder FalconMessage
 decodeFalconResponse =
+    let
+        listToTuple : List (List String) -> Json.Decoder ( List String, List String )
+        listToTuple l =
+            case l of
+                x :: y :: [] ->
+                    Json.succeed ( x, y )
+
+                _ ->
+                    Json.fail "Response should contain only 2 elements"
+    in
     Json.field "Response" <|
-        Json.map Response (Json.list (Json.list Json.string))
+        Json.map Response
+            (Json.list
+                (Json.list Json.string)
+                |> Json.andThen listToTuple
+            )
 
 
 
@@ -996,15 +1015,12 @@ port messageReceiver : (String -> msg) -> Sub msg
 subscriptions : Model -> Sub Msg
 subscriptions model =
     let
-        falconMessages =
-            messageReceiver Recv
-
         hackFix ( x, y ) =
             ( x - 10, y - 140 )
     in
     case model.drag of
         Nothing ->
-            falconMessages
+            messageReceiver Recv
 
         Just _ ->
             Sub.batch
@@ -1012,7 +1028,7 @@ subscriptions model =
                     (Json.map (.clientPos >> hackFix >> DragAt) Mouse.eventDecoder)
                 , Browser.Events.onMouseUp
                     (Json.map (.clientPos >> hackFix >> DragEnd) Mouse.eventDecoder)
-                , falconMessages
+                , messageReceiver Recv
                 ]
 
 
