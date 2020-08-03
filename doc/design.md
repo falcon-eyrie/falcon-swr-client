@@ -11,9 +11,10 @@ multiple different GUI implementations tailored to different purposes could exis
 
 ![Falcon GUI client context](images/context.png)
 
-The Falcon server executes a "graph" with outputs to files or ZeroMQ. Above is a diagram displaying
-the experimental setup where the falcon server receives sensor data from a single animal and
-is running on the same machine as the ripple detection software.
+The Falcon server executes a "graph" with outputs including files and ZeroMQ.
+Above is a diagram displaying
+the experimental setup where the falcon server receives sensor data from a single animal, it is
+publishing statistics data to ZeroMQ to be displayed on the experimenters laptop.
 
 ## Goals
 * Display real-time sensor data (and overlay ripple evnts)
@@ -22,11 +23,10 @@ is running on the same machine as the ripple detection software.
 * Adjust ripple detection parameters based on the execution graph
 
 ## Non-Goals
-* Will not provide a mechanism to create or edit Falcon execution graphs.
+* Will not provide a mechanism to create Falcon execution graphs.
 
 ## Milestones
 * 2020-Aug-1: 1st GUI prototype for ripple detection
-* UI library presenting an API covering all requirements
 
 ## Stakeholders
 1. Experimenter: a user of this visualisation tool, the person running an experiment.
@@ -49,7 +49,7 @@ As an experimenter, I want to be able to see a real-time plot of ripple events t
 
 | F-1-2 | Ripple event markers |
 |:------|:---------------------|
-| Description | Events that breach the threshold should be marked and "clickable". |
+| Description | Events that breach the threshold should be _marked_ and "clickable". When the experimenter clicks on a marker the statistics around the clicked event should be displayed nearby. |
 | References | None |
 
 
@@ -59,15 +59,9 @@ As an experimenter, I want to be able to see a real-time plot of ripple events t
 | References | None |
 
 
-| F-1-4 | Zoomed plots around ripple events |
-|:------|:----------------------------------|
-| Description | Clicking on a ripple event marker should display a seperate zoomed plot of the raw data around the event. |
-| References | None |
-
-
 | F-1-5 | Filter events displayed in the plot |
 |:------|:------------------------------------|
-| Description | The experimenter may wish to dispay markers on all events, only accepted events, only invalid detections, or no markers. |
+| Description | The experimenter may wish to dispay markers on all events, only accepted events, only invalid detections, or no markers. A filtering option should be available close to the main statistics plot. |
 | References | None |
 
 
