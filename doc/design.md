@@ -218,7 +218,7 @@ This is a Python app in PyQt that researchers are using daily.
 1. ~~ZeroMQ communication directly over a WebSocket from a Browser GUI~~. Not possible, [ZWSSock](https://github.com/zeromq/zwssock) project abandoned.
 
 1. Electron. Proxy ZeroMQ in [Node](https://github.com/zeromq/zeromq.js/). WebSocket connection to GUI for real-time plotting.
-   Advantage: can be distributed as a bundled binary. Appears like a native application. Disadvantage: resource hog, runs an instance of Node + Chromium.
+   Advantage: can be distributed as a bundled binary. Appears like a native application. Disadvantage: resource hog, runs an instance of Node + Chromium, also Thomas noted this caused significant problems.
 
 ## Open Questions
 1. What types of plot do you expect to need/want?
