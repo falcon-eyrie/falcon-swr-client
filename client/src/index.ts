@@ -1,5 +1,5 @@
-import { Elm } from './Main.elm'
+import { Elm } from './Main.elm';
 
 const app = Elm.Main.init({
-  node: document.querySelector('main')
+  node: document.querySelector('main'),
 });

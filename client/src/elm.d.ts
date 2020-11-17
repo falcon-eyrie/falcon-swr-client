@@ -1,3 +1,3 @@
-declare module "*.elm" {
+declare module '*.elm' {
   export const Elm: any;
 }
