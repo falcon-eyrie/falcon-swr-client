@@ -464,7 +464,7 @@ logArea : Time.Zone -> List LogEntry -> Element Msg
 logArea timeZone logs =
     el
         [ width fill
-        , height (fill |> maximum 844)
+        , height (fill |> maximum 917)
         , alignTop
         , Background.color (rgb255 255 255 255)
         , padding 5
