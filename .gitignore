@@ -1,2 +1,9 @@
 # Emacs backup files
 *~
+
+# Client transitive artifacts
+TAGS
+client/.cache
+client/dist/
+client/elm-stuff/
+client/node_modules/
