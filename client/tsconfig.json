@@ -1,7 +1,6 @@
 {
   "compilerOptions": {
-    "incremental": true,
-    "target": "es5",
+    "target": "ES2018",
     "module": "commonjs",
     "declaration": true,
     "declarationMap": true,
@@ -22,8 +21,6 @@
     "typeRoots": [
       "./src"
     ],
-
-    "inlineSourceMap": true,
 
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true

@@ -1,6 +1,6 @@
 use chrono::NaiveDateTime;
 use futures::StreamExt;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::convert::From;
 use std::convert::TryFrom;
 use tokio::sync::mpsc;
@@ -25,11 +25,34 @@ struct FalconLog {
     message: String,
 }
 
+/// Represents a collected series off events from the
+/// Falcon server.
+#[derive(Debug, Serialize)]
+struct FalconEvents {
+    /// The client supplied name for where these events
+    /// should be directed.
+    target: String,
+    /// The collection of events.
+    events: Vec<FalconSignal>,
+}
+
 #[derive(Debug, Serialize)]
 enum FalconMessage {
     Log(FalconLog),
-    Events(Vec<FalconSignal>),
+    Events(FalconEvents),
     Response(Vec<Vec<String>>),
+}
+
+#[derive(Debug, Deserialize)]
+enum ClientRequestCategory {
+    Ping,
+    Falcon,
+}
+
+#[derive(Debug, Deserialize)]
+struct ClientRequest {
+    category: ClientRequestCategory,
+    args: Vec<String>,
 }
 
 impl From<&[u8]> for FalconSignal {
@@ -92,13 +115,13 @@ fn downsample(buckets: usize, events: Vec<FalconSignal>) -> Vec<FalconSignal> {
     downsampled
 }
 
-fn extract_request(msg: warp::ws::Message) -> serde_json::Result<Vec<String>> {
+fn extract_request(msg: warp::ws::Message) -> Result<ClientRequest, String> {
     match msg.to_str() {
-        Ok(json_text) => {
-            let value: Vec<String> = serde_json::from_str(json_text)?;
-            Ok(value)
-        }
-        _ => Err(serde::ser::Error::custom("Error extracting message")),
+        Ok(json_text) => match serde_json::from_str(json_text) {
+            Ok(value) => Ok(value),
+            Err(err) => Err(format!("{}", err)),
+        },
+        _ => Err(String::from("Error extracting message")),
     }
 }
 
@@ -136,21 +159,41 @@ fn falcon_event_handler(
 
     let mut requested: Option<Vec<String>> = None;
     let mut msg = zmq::Message::new();
+
     loop {
         if requested.is_none() {
-            match recv.try_recv() {
-                Ok(Ok(client_data)) => match extract_request(client_data) {
-                    Ok(text) => {
-                        requests
-                            .send_multipart(text.iter(), 0)
-                            .expect("Failed sending request");
-                        requested = Some(text);
-                    }
-
-                    _ => eprintln!("Error"),
-                },
-                _ => (),
+            let request = match recv.try_recv() {
+                Ok(Ok(client_data)) => extract_request(client_data),
+                Ok(Err(err)) => Err(format!("{}", err)),
+                Err(_) => Err(String::new()),
             };
+
+            match request {
+                Ok(ClientRequest {
+                    category: ClientRequestCategory::Ping,
+                    ..
+                }) => match send.send(Ok(warp::ws::Message::text("pong"))) {
+                    _ => (),
+                },
+                Ok(ClientRequest {
+                    category: ClientRequestCategory::Falcon,
+                    args,
+                }) => {
+                    requests
+                        .send_multipart(args.iter(), 0)
+                        .expect("Failed sending request");
+                    requested = Some(args);
+                }
+                Err(message) => {
+                    if message.is_empty() {
+                        ()
+                    } else {
+                        match send.send(Ok(warp::ws::Message::text(message))) {
+                            _ => (),
+                        }
+                    }
+                }
+            }
         }
 
         zmq::poll(&mut poll_items, 50).unwrap();
@@ -184,7 +227,10 @@ fn falcon_event_handler(
                 .map(FalconSignal::from)
                 .collect();
             eprintln!("Received {} events", events.len());
-            match serde_json::to_string(&FalconMessage::Events(downsample(10, events))) {
+            match serde_json::to_string(&FalconMessage::Events(FalconEvents {
+                target: String::from(""),
+                events: downsample(10, events),
+            })) {
                 Ok(json) => send
                     .send(Ok(warp::ws::Message::text(json)))
                     .expect("Failed to send events to channel"),
@@ -260,11 +306,13 @@ async fn main() {
         });
 
     let cors = warp::cors()
+        .allow_origin("http://localhost:1234")
         .allow_origin("http://localhost:8000")
         .allow_methods(vec!["GET"]);
 
     let index = warp::path::end()
-        .map(warp::reply) //Just respond with 200 OK
+        // Just respond with 200 OK (TODO: eventually serve the web app. See: https://doc.rust-lang.org/std/macro.include_str.html)
+        .map(warp::reply)
         .with(cors);
 
     let routes = index.or(bridge);

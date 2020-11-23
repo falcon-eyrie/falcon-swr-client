@@ -63,11 +63,23 @@ type LogEntry
     | FATAL LogMessage
 
 
+{-| The remote actors with which we communicate
+-}
+type Actor
+    = Bridge
+    | Falcon
+
+
 type FalconMessage
     = Log LogEntry
     | Event (Array RippleEvent)
-    | Bridge ConnectionStatus
     | Response ( List String, List String )
+    | ErrorMessage String
+    | Status Actor Bool String
+
+
+
+--     | Bridge ConnectionStatus
 
 
 type AppStatus
@@ -137,7 +149,7 @@ type Msg
     | YamlRequested
     | YamlSelected File
     | YamlLoaded String
-    | Recv String
+    | Recv Json.Value
     | DragStart Int ( Float, Float )
     | DragAt ( Float, Float )
     | DragEnd ( Float, Float )
@@ -181,18 +193,23 @@ update msg model =
                             )
 
         Recv data ->
-            case Json.decodeString decodeMessage data of
+            case Json.decodeValue decodeMessage data of
                 Ok (Log log) ->
                     ( { model | log = log :: model.log }, Cmd.none )
 
                 Ok (Event events) ->
                     ( { model | events = Array.append model.events events }, Cmd.none )
 
-                Ok (Bridge status) ->
-                    ( { model | bridgeStatus = status }, checkServerStatus )
+                -- Ok (Bridge status) ->
+                --     ( { model | bridgeStatus = status }, checkServerStatus )
+                Ok (ErrorMessage message) ->
+                    ( { model | status = AppError message }, Cmd.none )
 
                 Ok (Response response) ->
                     ( fromResponse model response, Cmd.none )
+
+                Ok (Status _ connected message) ->
+                    ( { model | status = updateStatus connected message }, Cmd.none )
 
                 Err err ->
                     ( { model | status = AppError <| Json.errorToString err }, Cmd.none )
@@ -237,6 +254,15 @@ update msg model =
 
         Noop ->
             ( model, Cmd.none )
+
+
+updateStatus : Bool -> String -> AppStatus
+updateStatus connected message =
+    if connected then
+        AppOk
+
+    else
+        AppError message
 
 
 fromResponse : Model -> ( List String, List String ) -> Model
@@ -896,41 +922,31 @@ decodeProcessors =
 
 decodeMessage : Json.Decoder FalconMessage
 decodeMessage =
-    Json.oneOf
-        [ decodeLogMessage
-        , decodeEventsMessage
-        , decodeBridgeStatus
-        , decodeFalconResponse
-        ]
-
-
-decodeBridgeStatus : Json.Decoder FalconMessage
-decodeBridgeStatus =
     let
-        toConnectionStatus : ( Bool, Int, String ) -> Json.Decoder ConnectionStatus
-        toConnectionStatus bridgeStatus =
-            case bridgeStatus of
-                ( True, 1, _ ) ->
-                    Json.succeed Connected
+        pickDecoder : String -> Json.Decoder FalconMessage
+        pickDecoder msgType =
+            case msgType of
+                "Log" ->
+                    decodeLogMessage
 
-                ( True, _, _ ) ->
-                    Json.succeed NotConnected
+                "Response" ->
+                    decodeResponseMessage
 
-                ( _, _, msg ) ->
-                    Json.succeed (ConnectionError msg)
+                "Error" ->
+                    decodeErrorMessage
+
+                "Status" ->
+                    decodeStatusMessage
+
+                _ ->
+                    Json.fail ("Not a valid message type: " ++ msgType)
     in
-    Json.field "Bridge" <|
-        Json.map Bridge
-            (Json.map3 (\status ws msg -> ( status, ws, msg ))
-                (Json.field "status" Json.bool)
-                (Json.field "ws" Json.int)
-                (Json.field "message" Json.string)
-                |> Json.andThen toConnectionStatus
-            )
+    Json.field "type" Json.string
+        |> Json.andThen pickDecoder
 
 
-decodeFalconResponse : Json.Decoder FalconMessage
-decodeFalconResponse =
+decodeResponseMessage : Json.Decoder FalconMessage
+decodeResponseMessage =
     let
         listToTuple : List (List String) -> Json.Decoder ( List String, List String )
         listToTuple l =
@@ -941,12 +957,11 @@ decodeFalconResponse =
                 _ ->
                     Json.fail "Response should contain only 2 elements"
     in
-    Json.field "Response" <|
-        Json.map Response
-            (Json.list
-                (Json.list Json.string)
-                |> Json.andThen listToTuple
-            )
+    Json.map Response
+        (Json.list
+            (Json.list Json.string)
+            |> Json.andThen listToTuple
+        )
 
 
 
@@ -981,8 +996,7 @@ decodeLogMessage =
                 Nothing ->
                     Json.fail "Unknown log level"
     in
-    Json.field "Log" <|
-        Json.map Log (Json.field "level" Json.string |> Json.andThen entry)
+    Json.map Log (Json.field "level" Json.string |> Json.andThen entry)
 
 
 
@@ -1002,6 +1016,36 @@ decodeEventsMessage =
             )
 
 
+decodeErrorMessage : Json.Decoder FalconMessage
+decodeErrorMessage =
+    Json.map ErrorMessage
+        (Json.field "message" Json.string)
+
+
+decodeStatusMessage : Json.Decoder FalconMessage
+decodeStatusMessage =
+    let
+        decodeActor : Json.Decoder Actor
+        decodeActor =
+            Json.string
+                |> Json.andThen
+                    (\actor ->
+                        if actor == "Bridge" then
+                            Json.succeed Bridge
+
+                        else if actor == "Falcon" then
+                            Json.succeed Falcon
+
+                        else
+                            Json.fail "Not a valid actor"
+                    )
+    in
+    Json.map3 Status
+        (Json.field "actor" decodeActor)
+        (Json.field "connected" Json.bool)
+        (Json.field "message" Json.string)
+
+
 
 -- SUBSCRIPTIONS AND PORTS
 
@@ -1009,7 +1053,7 @@ decodeEventsMessage =
 port sendMessage : Json.Encode.Value -> Cmd msg
 
 
-port messageReceiver : (String -> msg) -> Sub msg
+port messageReceiver : (Json.Value -> msg) -> Sub msg
 
 
 subscriptions : Model -> Sub Msg

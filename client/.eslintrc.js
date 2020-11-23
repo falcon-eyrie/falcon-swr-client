@@ -16,11 +16,6 @@ module.exports = {
   rules: {
     "no-var": "error",
     "eqeqeq": ["error", "always"],
-    "curly": ["error", "all"],
-    "no-magic-numbers": ["error", {
-      "ignoreArrayIndexes": true,
-      "enforceConst": true,
-      "detectObjects": true
-    }]
+    "curly": ["error", "all"]
   }
 };

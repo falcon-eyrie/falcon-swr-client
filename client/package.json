@@ -10,7 +10,7 @@
     "dev": "parcel src/index.html --open",
     "build": "parcel build src/index.html",
     "test": "jest && elm-test",
-    "lint": "eslint 'src/**/*.ts' --quiet --fix"
+    "lint": "tsc --noEmit && eslint 'src/**/*.ts' --quiet --fix"
   },
   "repository": {
     "type": "git",
@@ -28,6 +28,7 @@
   "license": "GPL-3.0-or-later",
   "homepage": "https://bitbucket.org/kloostermannerflab/falcon-swr-client#readme",
   "devDependencies": {
+    "@types/chart.js": "^2.9.28",
     "@typescript-eslint/eslint-plugin": "^4.8.0",
     "@typescript-eslint/parser": "^4.8.0",
     "elm-hot": "^1.1.5",
@@ -44,6 +45,7 @@
   },
   "dependencies": {
     "chart.js": "^2.9.4",
-    "chartjs-plugin-zoom": "^0.7.7"
+    "chartjs-plugin-zoom": "^0.7.7",
+    "lit-element": "^2.4.0"
   }
 }
