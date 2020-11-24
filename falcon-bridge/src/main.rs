@@ -127,7 +127,7 @@ fn extract_request(msg: warp::ws::Message) -> Result<ClientRequest, String> {
 
 fn falcon_event_handler(
     send: mpsc::UnboundedSender<Result<warp::ws::Message, warp::Error>>,
-    mut recv: mpsc::UnboundedReceiver<Result<warp::ws::Message, warp::Error>>,
+    mut recv: mpsc::UnboundedReceiver<ClientRequest>,
 ) {
     println!("In 0mq event handler");
     let ctx = zmq::Context::new();
@@ -162,19 +162,11 @@ fn falcon_event_handler(
 
     loop {
         if requested.is_none() {
-            let request = match recv.try_recv() {
-                Ok(Ok(client_data)) => extract_request(client_data),
-                Ok(Err(err)) => Err(format!("{}", err)),
-                Err(_) => Err(String::new()),
-            };
-
-            match request {
+            match recv.try_recv() {
                 Ok(ClientRequest {
                     category: ClientRequestCategory::Ping,
                     ..
-                }) => match send.send(Ok(warp::ws::Message::text("pong"))) {
-                    _ => (),
-                },
+                }) => send.send(Ok(warp::ws::Message::text("pong"))).unwrap(),
                 Ok(ClientRequest {
                     category: ClientRequestCategory::Falcon,
                     args,
@@ -184,16 +176,8 @@ fn falcon_event_handler(
                         .expect("Failed sending request");
                     requested = Some(args);
                 }
-                Err(message) => {
-                    if message.is_empty() {
-                        ()
-                    } else {
-                        match send.send(Ok(warp::ws::Message::text(message))) {
-                            _ => (),
-                        }
-                    }
-                }
-            }
+                Err(_) => (),
+            };
         }
 
         zmq::poll(&mut poll_items, 50).unwrap();
@@ -268,32 +252,23 @@ async fn user_connected(ws: warp::ws::WebSocket) {
     println!("Connected WebSocket");
     let (ws_tx, mut ws_rx) = ws.split();
 
-    let (request_tx, request_rx) = mpsc::unbounded_channel();
+    let (request_tx, request_rx) = mpsc::unbounded_channel::<ClientRequest>();
     let (event_tx, event_rx) = mpsc::unbounded_channel();
     tokio::task::spawn_blocking(|| {
         falcon_event_handler(event_tx, request_rx);
     });
 
-    tokio::task::spawn(event_rx.forward(ws_tx));
+    tokio::spawn(event_rx.forward(ws_tx));
 
-    while let Some(result) = ws_rx.next().await {
-        let msg = match result {
-            Ok(msg) => msg,
-            Err(e) => {
-                eprintln!("websocket error: {}", e);
-                break;
-            }
+    while let Some(request) = ws_rx.next().await {
+        let msg: Result<ClientRequest, String> = match request {
+            Ok(msg) => extract_request(msg),
+            Err(e) => Err(format!("websocket error: {}", e)),
         };
-        match msg.to_str() {
-            Ok(text) => {
-                request_tx
-                    .send(Ok(warp::ws::Message::text(text)))
-                    .expect("Channel send failed");
-            }
-            Err(_) => {
-                println!("Received non-text msg: {:?}", msg);
-            }
-        };
+        match msg {
+            Ok(message) => request_tx.send(message).expect("Channel send failed"),
+            Err(description) => eprintln!("{}", description),
+        }
     }
 }
 
