@@ -480,8 +480,8 @@ mainPlot =
         , Background.color (rgb255 255 255 255)
         ]
         (html <|
-            Html.node "my-line-chart"
-                []
+            Html.node "event-plot"
+                [ Html.Attributes.attribute "name" "main" ]
                 []
         )
 
