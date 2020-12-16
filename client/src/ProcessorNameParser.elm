@@ -15,6 +15,7 @@ import Parser
         , loop
         , map
         , oneOf
+        , problem
         , run
         , spaces
         , succeed
@@ -92,38 +93,128 @@ processorParser =
         |= succeed ""
 
 
+type ConnectorPart
+    = Processor String
+    | Port (List (Maybe String))
+    | Slot (List (Maybe String))
+
+
+sortConnectorParts : List ConnectorPart -> List ConnectorPart
+sortConnectorParts =
+    let
+        comparator : ConnectorPart -> Int
+        comparator c =
+            case c of
+                Processor _ ->
+                    0
+
+                Port _ ->
+                    1
+
+                Slot _ ->
+                    2
+    in
+    List.sortBy comparator
+
+
+makeConnector : String -> ( Maybe String, Maybe String ) -> FalconConnector
+makeConnector proc ( prt, slt ) =
+    case prt of
+        Nothing ->
+            FalconConnector proc Nothing
+
+        Just name ->
+            FalconConnector proc (Just { name = name, slot = slt })
+
+
+makeConnectors : ConnectorPart -> ConnectorPart -> ConnectorPart -> List FalconConnector
+makeConnectors a b c =
+    case sortConnectorParts [ a, b, c ] of
+        (Processor proc) :: (Port ports) :: (Slot slots) :: [] ->
+            List.map (makeConnector proc) <| ListE.lift2 Tuple.pair ports slots
+
+        _ ->
+            []
+
+
+procParser : Parser ConnectorPart
+procParser =
+    succeed Processor
+        |. symbol ".f:"
+        |= parsePart
+
+
+portParser : Parser ConnectorPart
+portParser =
+    succeed Port
+        |. symbol ".p:"
+        |= (parsePart |> andThen range2)
+
+
+slotParser : Parser ConnectorPart
+slotParser =
+    succeed Slot
+        |. symbol ".s:"
+        |= (parsePart |> andThen range2)
+
+
+
+--connectorParser : Parser (List FalconConnector)
+-- connectorParser : Parser ( ConnectorPart, ConnectorPart, ConnectorPart )
+
+
 connectorParser : Parser (List FalconConnector)
 connectorParser =
-    let
-        makeConnector : String -> ( Maybe String, Maybe String ) -> FalconConnector
-        makeConnector proc ( prt, slt ) =
-            case prt of
-                Nothing ->
-                    FalconConnector proc Nothing
-
-                Just name ->
-                    FalconConnector proc (Just { name = name, slot = slt })
-    in
-    succeed (\proc -> List.map (makeConnector proc))
-        |= parsePart
+    succeed makeConnectors
+        -- (\a b c -> ( a, b, c ))
+        -- makeConnectors
         |= oneOf
-            [ succeed (ListE.lift2 Tuple.pair)
+            [ succeed Processor
+                |. symbol "f:"
+                |= parsePart
+            , succeed Port
+                |. symbol "p:"
+                |= (parsePart |> andThen range2)
+            , succeed Slot
+                |. symbol "s:"
+                |= (parsePart |> andThen range2)
+            , succeed Processor
+                |= parsePart
+            ]
+        |= oneOf
+            [ procParser
+            , portParser
+            , slotParser
+            , succeed Port
                 |. symbol "."
                 |= (parsePart |> andThen range2)
-                |= oneOf
-                    [ succeed identity
-                        |. symbol "."
-                        |= (parsePart |> andThen range2)
-                    , succeed [ Nothing ]
-                    ]
-            , succeed [ ( Nothing, Nothing ) ]
+            , succeed (Port [ Nothing ])
+            ]
+        |= oneOf
+            [ procParser
+            , portParser
+            , slotParser
+            , succeed Slot
+                |. symbol "."
+                |= (parsePart |> andThen range2)
+            , succeed (Slot [ Nothing ])
             ]
 
 
 parsePart : Parser String
 parsePart =
-    getChompedString <|
-        chompWhile Char.isAlphaNum
+    let
+        nonempty : String -> Parser String
+        nonempty s =
+            if String.isEmpty s then
+                problem "Name cannot be empty"
+
+            else
+                succeed s
+    in
+    chompWhile Char.isAlphaNum
+        |> getChompedString
+        |> andThen nonempty
 
 
 saveConnector : FalconConnector -> String
