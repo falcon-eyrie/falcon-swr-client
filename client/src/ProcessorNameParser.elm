@@ -10,6 +10,7 @@ import Parser
         , Step(..)
         , andThen
         , chompWhile
+        , end
         , getChompedString
         , int
         , loop
@@ -158,16 +159,9 @@ slotParser =
         |= (parsePart |> andThen range2)
 
 
-
---connectorParser : Parser (List FalconConnector)
--- connectorParser : Parser ( ConnectorPart, ConnectorPart, ConnectorPart )
-
-
 connectorParser : Parser (List FalconConnector)
 connectorParser =
     succeed makeConnectors
-        -- (\a b c -> ( a, b, c ))
-        -- makeConnectors
         |= oneOf
             [ succeed Processor
                 |. symbol "f:"
@@ -199,6 +193,7 @@ connectorParser =
                 |= (parsePart |> andThen range2)
             , succeed (Slot [ Nothing ])
             ]
+        |. end
 
 
 parsePart : Parser String
