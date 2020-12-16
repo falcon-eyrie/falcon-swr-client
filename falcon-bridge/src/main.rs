@@ -78,7 +78,7 @@ impl TryFrom<&Vec<String>> for FalconLog {
     type Error = String;
 
     fn try_from(message: &Vec<String>) -> Result<Self, Self::Error> {
-        match NaiveDateTime::parse_from_str(message[1].as_str(), "%Y/%m/%d %H:%M:%S") {
+        match NaiveDateTime::parse_from_str(message[1].as_str(), "%Y/%m/%d %H:%M:%S %f") {
             Ok(datetime) => Ok(FalconLog {
                 level: message[0].clone(),
                 timestamp: datetime.timestamp() * 1000,
@@ -121,7 +121,7 @@ fn extract_request(msg: warp::ws::Message) -> Result<ClientRequest, String> {
             Ok(value) => Ok(value),
             Err(err) => Err(format!("{}", err)),
         },
-        _ => Err(String::from("Error extracting message")),
+        _ => Err(format!("Error extracting message {:?}", msg)),
     }
 }
 
@@ -272,6 +272,8 @@ async fn user_connected(ws: warp::ws::WebSocket) {
     }
 }
 
+// TODO: Have a look at https://outcrawl.com/rust-react-realtime-chat
+// also: https://github.com/tinrab/rusty-chat
 #[tokio::main]
 async fn main() {
     let bridge = warp::path("bridge")
