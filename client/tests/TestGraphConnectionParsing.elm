@@ -1,9 +1,7 @@
 module TestGraphConnectionParsing exposing (suite)
 
 import Expect exposing (Expectation)
-import FalconProcessor exposing (FalconConnector)
-import Fuzz exposing (Fuzzer, int)
-import ProcessorNameParser exposing (parseConnector)
+import FalconProcessor exposing (FalconConnector, parseConnector, saveConnector)
 import Test exposing (Test, describe, test)
 
 
