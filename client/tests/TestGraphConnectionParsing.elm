@@ -10,17 +10,34 @@ suite =
     describe "standard"
         [ test "fully specified"
             (\_ ->
-                Expect.equal
-                    [ { processor = "processor"
-                      , prt =
+                let
+                    connection =
+                        { processor = "processor"
+                        , prt =
                             Just
                                 { name = "port"
                                 , slot = Just "slot"
                                 }
-                      }
+                        }
+                in
+                Expect.equal
+                    [ connection
                     ]
                     (parseConnector "processor.port.slot")
             )
+        , test "fully specified roundtrip" <|
+            \_ ->
+                let
+                    connection =
+                        { processor = "processor"
+                        , prt =
+                            Just
+                                { name = "port"
+                                , slot = Just "slot"
+                                }
+                        }
+                in
+                Expect.equal [ connection ] <| parseConnector <| saveConnector connection
         , test "no slot"
             (\_ ->
                 Expect.equal
@@ -34,6 +51,19 @@ suite =
                     ]
                     (parseConnector "processor.port")
             )
+        , test "no slot roundtrip" <|
+            \_ ->
+                let
+                    connection =
+                        { processor = "processor"
+                        , prt =
+                            Just
+                                { name = "port"
+                                , slot = Nothing
+                                }
+                        }
+                in
+                Expect.equal [ connection ] <| parseConnector <| saveConnector connection
         , test "no port"
             (\_ ->
                 Expect.equal
@@ -43,6 +73,15 @@ suite =
                     ]
                     (parseConnector "processor")
             )
+        , test "no port roundtrip" <|
+            \_ ->
+                let
+                    connection =
+                        { processor = "processor"
+                        , prt = Nothing
+                        }
+                in
+                Expect.equal [ connection ] <| parseConnector <| saveConnector connection
         , test "single range port" <|
             \_ ->
                 Expect.equal
@@ -159,7 +198,7 @@ suite =
                         ]
         , test "range of ports with comma last" <|
             \_ ->
-                "processor.port(4-5, 10)"
+                "processor.port(4- 5, 10)"
                     |> parseConnector
                     |> Expect.equal
                         [ FalconConnector "processor"
