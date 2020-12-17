@@ -1,6 +1,6 @@
 module ProcessorNameParser exposing (..)
 
-import FalconProcessor exposing (FalconConnector, FalconProcessor)
+import FalconProcessor exposing (FalconConnector, FalconPort, FalconProcessor)
 import List.Extra as ListE
 import Parser
     exposing
@@ -45,8 +45,8 @@ parseConnector input =
             []
 
 
-range2 : String -> Parser (List (Maybe String))
-range2 name =
+parseRangeNotation : String -> Parser (List (Maybe String))
+parseRangeNotation name =
     oneOf
         [ succeed (List.map (\n -> Just (name ++ String.fromInt n)))
             |. symbol "("
@@ -149,14 +149,14 @@ portParser : Parser ConnectorPart
 portParser =
     succeed Port
         |. symbol ".p:"
-        |= (parsePart |> andThen range2)
+        |= (parsePart |> andThen parseRangeNotation)
 
 
 slotParser : Parser ConnectorPart
 slotParser =
     succeed Slot
         |. symbol ".s:"
-        |= (parsePart |> andThen range2)
+        |= (parsePart |> andThen parseRangeNotation)
 
 
 connectorParser : Parser (List FalconConnector)
@@ -168,10 +168,10 @@ connectorParser =
                 |= parsePart
             , succeed Port
                 |. symbol "p:"
-                |= (parsePart |> andThen range2)
+                |= (parsePart |> andThen parseRangeNotation)
             , succeed Slot
                 |. symbol "s:"
-                |= (parsePart |> andThen range2)
+                |= (parsePart |> andThen parseRangeNotation)
             , succeed Processor
                 |= parsePart
             ]
@@ -181,7 +181,7 @@ connectorParser =
             , slotParser
             , succeed Port
                 |. symbol "."
-                |= (parsePart |> andThen range2)
+                |= (parsePart |> andThen parseRangeNotation)
             , succeed (Port [ Nothing ])
             ]
         |= oneOf
@@ -190,7 +190,7 @@ connectorParser =
             , slotParser
             , succeed Slot
                 |. symbol "."
-                |= (parsePart |> andThen range2)
+                |= (parsePart |> andThen parseRangeNotation)
             , succeed (Slot [ Nothing ])
             ]
         |. end
@@ -214,14 +214,23 @@ parsePart =
 
 saveConnector : FalconConnector -> String
 saveConnector ctor =
+    let
+        processor : String
+        processor =
+            "f:" ++ ctor.processor
+
+        savePort : FalconPort -> String
+        savePort prt =
+            "p:" ++ prt.name
+    in
     case ctor.prt of
         Nothing ->
-            "f:" ++ ctor.processor
+            processor
 
         Just prt ->
             case prt.slot of
                 Nothing ->
-                    String.join "." [ "p:" ++ prt.name, "f:" ++ ctor.processor ]
+                    String.join "." [ savePort prt, processor ]
 
                 Just slotName ->
-                    String.join "." [ "s:" ++ slotName, "p:" ++ prt.name, "f:" ++ ctor.processor ]
+                    String.join "." [ "s:" ++ slotName, savePort prt, processor ]
