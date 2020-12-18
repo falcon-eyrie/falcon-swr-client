@@ -1,9 +1,13 @@
 module FalconProcessor exposing
     ( FalconProcessor, FalconPort, FalconConnector
     , parseConnector, saveConnector
+    , parseProcessor
     )
 
 {-| Represent vertices and edges in a Falcon processing graph.
+
+  - FalconProcessor as vertices, and
+  - pairs of FalconConnection as edges
 
 Unfortunately processor classes cannot be typed properly because
 classes aren't constrained. Therefore they're represented as a
@@ -132,6 +136,16 @@ saveConnector connector =
 
                 Just slotName ->
                     String.join "." [ "s:" ++ slotName, savePort prt, processor ]
+
+
+parseProcessor : String -> List String
+parseProcessor name =
+    case run (extractPart |> andThen parseRangeNotation) name of
+        Ok names ->
+            List.filterMap identity names
+
+        Err _ ->
+            []
 
 
 
@@ -264,7 +278,7 @@ extractPart =
             else
                 succeed s
     in
-    chompWhile Char.isAlphaNum
+    chompWhile (\c -> Char.isAlphaNum c || (c == '_'))
         |> getChompedString
         |> andThen nonempty
 
@@ -282,6 +296,7 @@ parseRangeNotation : String -> Parser (List (Maybe String))
 parseRangeNotation name =
     oneOf
         [ succeed (List.map (\n -> Just (name ++ String.fromInt n)))
+            |. spaces
             |. symbol "("
             |. spaces
             |= loop [] rangeHelp

@@ -1,6 +1,6 @@
 module TestGraphConnectionParsing exposing (suite)
 
-import Expect exposing (Expectation)
+import Expect
 import FalconProcessor exposing (FalconConnector, parseConnector, saveConnector)
 import Test exposing (Test, describe, test)
 
@@ -38,6 +38,14 @@ suite =
                         }
                 in
                 Expect.equal [ connection ] <| parseConnector <| saveConnector connection
+        , test "processor name has underscore" <|
+            \_ ->
+                Expect.equal
+                    [ { processor = "proc_essor"
+                      , prt = Nothing
+                      }
+                    ]
+                    (parseConnector "proc_essor")
         , test "no slot"
             (\_ ->
                 Expect.equal
