@@ -1,0 +1,44 @@
+# This is an example Starter pipeline configuration
+# Use a skeleton to build, test and deploy using manual and parallel steps
+# -----
+# You can specify a custom docker image from Docker Hub as your build environment.
+image: vibbioinfocore/rust-node-ci:elm
+
+pipelines:
+  default:
+    - parallel:
+      - step:
+          name: 'Test and Lint Client'
+          script:
+            - cd client/
+            - npm ci
+            - npm test
+            - npm run lint
+          artifacts:
+            - dist/**
+      - step:
+          name: 'Test Bridge'
+          script:
+            - cd falcon-bridge/
+            - cargo test
+            - cargo build
+          artifacts:
+            - target/debug/falcon-bridge
+
+  tags:
+    - step:
+        name: 'Build Client'
+        script:
+          - cd client/
+          - npm ci
+          - npm run build
+        artifacts:
+          - dist/**
+
+    - step:
+        name: 'Build Bridge'
+        script:
+          - cd falcon-bridge/
+          - cargo build --release
+        artifacts:
+          - build/release/falcon-bridge
