@@ -8,8 +8,8 @@ const app = Elm.Main.init({
     node: document.querySelector('main'),
 });
 
-const errors: Client.ErrorHandler = (message: string) => {
-    app.ports.messageReceiver.send(Client.errorMessage(message));
+const errors: Client.ErrorHandler = (message: string, connected: boolean) => {
+    app.ports.messageReceiver.send(Client.errorMessage(message, connected));
     console.error(`[ERROR]: ${message}`);
 };
 
@@ -20,6 +20,10 @@ const messages: Client.MessageHandler = (message: Client.FalconMessage): void =>
             break;
 
         case 'Response':
+            app.ports.messageReceiver.send(message);
+            break;
+
+        case 'Status':
             app.ports.messageReceiver.send(message);
             break;
 

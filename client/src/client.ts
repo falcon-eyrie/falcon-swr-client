@@ -39,11 +39,6 @@ export type FalconMessageResponse = {
     message: FalconResponse;
 };
 
-export type FalconMessageError = {
-    type: 'Error';
-    message: string;
-};
-
 export type FalconMessageStatus = {
     type: 'Status';
     actor: 'Bridge' | 'Falcon';
@@ -52,27 +47,15 @@ export type FalconMessageStatus = {
 };
 
 // WARNING: These must be kept manually consistent!
-const _ALL_MESSAGE_TYPES: string[] = ['Log', 'Events', 'Response', 'Error', 'Status'];
-const ALL_MESSAGE_TYPES = ['Log', 'Events', 'Response', 'Error', 'Status'] as const;
+const _ALL_MESSAGE_TYPES: string[] = ['Log', 'Events', 'Response', 'Status'];
+const ALL_MESSAGE_TYPES = ['Log', 'Events', 'Response', 'Status'] as const;
 export type FalconMessageType = typeof ALL_MESSAGE_TYPES[number];
 
-export type FalconMessage =
-    | FalconMessageLog
-    | FalconMessageEvents
-    | FalconMessageResponse
-    | FalconMessageError
-    | FalconMessageStatus;
+export type FalconMessage = FalconMessageLog | FalconMessageEvents | FalconMessageResponse | FalconMessageStatus;
 
 export type MessageHandler = (message: FalconMessage) => void;
 
-export type ErrorHandler = (error: string) => void;
-
-export const errorMessage = (message: string): FalconMessageError => {
-    return {
-        type: 'Error',
-        message,
-    };
-};
+export type ErrorHandler = (error: string, connected: boolean) => void;
 
 export const statusMessage = (actor: 'Bridge' | 'Falcon', connected: boolean, message: string): FalconMessageStatus => {
     return {
@@ -81,6 +64,10 @@ export const statusMessage = (actor: 'Bridge' | 'Falcon', connected: boolean, me
         connected,
         message,
     };
+};
+
+export const errorMessage = (message: string, connected: boolean): FalconMessageStatus => {
+    return statusMessage('Bridge', connected, message);
 };
 
 export type ClientConnection = {
@@ -140,7 +127,7 @@ export const connectToBridge = (
     connection.socket.addEventListener('error', () => {
         connection.socket.close();
 
-        onerror('disconnected');
+        onerror('disconnected', false);
     });
 
     connection.socket.addEventListener('message', (event: WebSocketEventMap['message']) => {
@@ -150,8 +137,9 @@ export const connectToBridge = (
         } else {
             const data = JSON.parse(event.data);
             const message: FalconMessage | string = messageDecoder(data);
+            console.log('Message:', JSON.stringify(message), data);
             if (typeof message === 'string') {
-                onerror(message);
+                onerror(message, true);
             } else {
                 onmessage(message);
             }
@@ -161,17 +149,26 @@ export const connectToBridge = (
     return connection;
 };
 
-function isFalconMessage(data: unknown): data is FalconMessage {
-    return (data as FalconMessage).type !== undefined;
-}
-
 const messageDecoder = (data: unknown): FalconMessage | string => {
-    if (data !== null) {
-        if (isFalconMessage(data)) {
-            const keys = Object.keys(data as Record<string, unknown>);
-            if (keys.length === 1 && _ALL_MESSAGE_TYPES.includes(keys[0])) {
-                // Note to the reader: There is no decoder here, this type is simply asserted without evidence.
-                return data;
+    if (data !== null && data !== undefined) {
+        const keys = Object.keys(data as Record<string, unknown>);
+        if (keys.length === 1 && _ALL_MESSAGE_TYPES.includes(keys[0])) {
+            switch (keys[0]) {
+                case 'Log':
+                    return {
+                        type: 'Log',
+                        message: (data as any).Log as FalconLog,
+                    };
+                case 'Events':
+                    return {
+                        type: 'Events',
+                        message: (data as any).Events as FalconEvents,
+                    };
+                case 'Response':
+                    return {
+                        type: 'Response',
+                        message: (data as any).Response as FalconResponse,
+                    };
             }
         }
     }

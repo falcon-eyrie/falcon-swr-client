@@ -6,6 +6,8 @@ type PushDataFn = (events: FalconSignal[]) => void;
 
 const MAX_DISPLAYED_EVENTS = 50000;
 
+export const chartdata: { [key: string]: PushDataFn } = {};
+
 class EventPlot extends HTMLElement {
     events: FalconSignal[] = [];
     chart: Chart | undefined = undefined;
@@ -38,11 +40,8 @@ class EventPlot extends HTMLElement {
     }
 
     connectedCallback() {
-        console.log(`Connected <event-plot name=${this.name}/>`);
-
         const ctx = this.canvas.getContext('2d');
         if (ctx) {
-            console.log(`Created chart for <event-plot name=${this.name}/>`);
             this.chart = new Chart(ctx, {
                 type: 'line',
                 data: this.chartData(),
@@ -101,15 +100,16 @@ class EventPlot extends HTMLElement {
     }
 
     attributeChangedCallback(attr: string, oldVal: string, newVal: string) {
-        console.log(`Changed: ${attr} from ${oldVal} to ${newVal}`);
         if (attr === 'name') {
+            if (Object.keys(chartdata).includes(oldVal)) {
+                chartdata[newVal] = chartdata[oldVal];
+                delete chartdata[oldVal];
+            }
             this.name = newVal;
             this.canvas.setAttribute('name', newVal);
         }
     }
 }
-
-export const chartdata: { [key: string]: PushDataFn } = {};
 
 declare global {
     interface HTMLElementTagNameMap {
