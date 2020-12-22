@@ -4,7 +4,7 @@ import Expect
 import FalconGraph exposing (FalconGraph, loadGraph)
 import FalconProcessor exposing (FalconProcessor, saveConnector)
 import Graph
-import Test exposing (Test, describe, only, test)
+import Test exposing (Test, describe, test)
 
 
 simpleGraph : String
@@ -81,23 +81,23 @@ suite =
             \_ ->
                 Expect.equal 2 <|
                     Maybe.withDefault 0 <|
-                        Maybe.map Graph.size simple
+                        Maybe.map (Graph.size << .graph) simple
         , test "complex size" <|
             \_ ->
                 Expect.equal 4 <|
                     Maybe.withDefault 0 <|
-                        Maybe.map Graph.size complex
+                        Maybe.map (Graph.size << .graph) complex
         , test "miso size" <|
             \_ ->
                 Expect.equal 3 <|
                     Maybe.withDefault 0 <|
-                        Maybe.map Graph.size miso
+                        Maybe.map (Graph.size << .graph) miso
         , test "simple: check first node" <|
             \_ ->
                 let
                     result : Maybe FalconProcessor
                     result =
-                        Maybe.andThen (Graph.get 0) simple
+                        Maybe.andThen (Graph.get 0 << .graph) simple
                             |> Maybe.map (.value << .label << .node)
 
                     expected : FalconProcessor
@@ -111,7 +111,7 @@ suite =
                     result : Maybe FalconProcessor
                     result =
                         Maybe.map (.value << .label << .node) <|
-                            Maybe.andThen (Graph.get 1) simple
+                            Maybe.andThen (Graph.get 1 << .graph) simple
 
                     expected : FalconProcessor
                     expected =
@@ -132,6 +132,7 @@ suite =
                                         ]
                                 )
                                 << Graph.edges
+                                << .graph
                             )
                             miso
                             |> Maybe.withDefault []
@@ -140,6 +141,34 @@ suite =
                     expected =
                         [ "p:out.f:upstream2=p:in2.f:downstream"
                         , "p:out.f:upstream1=p:in1.f:downstream"
+                        ]
+                in
+                Expect.equal result expected
+        , test "complex: roundtrip connections" <|
+            \_ ->
+                let
+                    result : List String
+                    result =
+                        Maybe.map
+                            (List.map
+                                (\e ->
+                                    String.join "="
+                                        [ saveConnector <| Tuple.first e.label
+                                        , saveConnector <| Tuple.second e.label
+                                        ]
+                                )
+                                << Graph.edges
+                                << .graph
+                            )
+                            complex
+                            |> Maybe.withDefault []
+
+                    expected : List String
+                    expected =
+                        [ "p:cx.f:source=p:data.f:ripple_filter2"
+                        , "p:hp.f:source=p:data.f:ripple_filter1"
+                        , "p:data.f:ripple_filter2=s:1.p:data.f:HIPPOCAMPUS_detector"
+                        , "p:data.f:ripple_filter1=s:0.p:data.f:HIPPOCAMPUS_detector"
                         ]
                 in
                 Expect.equal result expected

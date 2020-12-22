@@ -1,11 +1,58 @@
-module FalconGraph exposing (FalconGraph, loadGraph, saveGraph)
+module FalconGraph exposing
+    ( FalconGraph
+    , GraphMsg
+    , drag
+    , dragEnd
+    , drawGraph
+    , loadGraph
+    , saveGraph
+    , update
+    )
 
 import Basics.Extra exposing (uncurry)
+import Color
 import Dict
-import FalconProcessor exposing (FalconConnector, FalconProcessor, parseConnector, parseProcessor)
+import FalconProcessor
+    exposing
+        ( FalconConnector
+        , FalconProcessor
+        , parseConnector
+        , parseProcessor
+        )
 import Force
-import Graph exposing (Edge, Graph, Node)
+import Graph exposing (Edge, Graph, Node, NodeContext)
+import Html exposing (Html)
+import Html.Attributes
+import Html.Events.Extra.Mouse as Mouse
 import List.Extra as ListE
+import Monocle.Lens as Lens exposing (Lens)
+import TypedSvg exposing (g, line, rect, svg, text_, title)
+import TypedSvg.Attributes
+    exposing
+        ( class
+        , dy
+        , fontSize
+        , stroke
+        , textAnchor
+        , transform
+        )
+import TypedSvg.Attributes.InPx
+    exposing
+        ( strokeWidth
+        , x1
+        , x2
+        , y1
+        , y2
+        )
+import TypedSvg.Core exposing (Svg)
+import TypedSvg.Types
+    exposing
+        ( AnchorAlignment(..)
+        , Length(..)
+        , Paint(..)
+        , Transform(..)
+        , em
+        )
 import Yaml.Decode as Yaml
 import Yaml.Encode as Encode
 
@@ -14,8 +61,14 @@ type alias Entity =
     Force.Entity Int { value : FalconProcessor }
 
 
-type alias FalconGraph =
+type alias GraphImpl =
     Graph Entity ( FalconConnector, FalconConnector )
+
+
+type alias FalconGraph =
+    { graph : GraphImpl
+    , selected : Maybe Int
+    }
 
 
 type alias Link =
@@ -24,6 +77,18 @@ type alias Link =
     , distance : Float
     , strength : Maybe Float
     }
+
+
+type alias Coordinate =
+    { x : Float
+    , y : Float
+    }
+
+
+type GraphMsg
+    = DragStart Int
+    | DragAt Coordinate
+    | DragEnd Coordinate
 
 
 loadGraph : String -> Result String FalconGraph
@@ -40,23 +105,114 @@ loadGraph yaml =
     in
     Yaml.fromString decodeFalconGraph yaml
         |> Result.mapError errorMessage
+        |> Result.map (\graph -> FalconGraph graph Nothing)
 
 
-
--- |> Result.andThen Graph.checkAcyclic
-
-
-{-| -- saveGraph : FalconGraph -> String
--- saveGraph graph =
--- Encode.record
--- |> Encode.toString 4
--}
 saveGraph : FalconGraph -> String
 saveGraph _ =
     ""
 
 
-makeGraph : List FalconProcessor -> List ( FalconConnector, FalconConnector ) -> FalconGraph
+drawGraph : FalconGraph -> Html GraphMsg
+drawGraph graph =
+    let
+        nodes : List (Node Entity)
+        nodes =
+            Graph.nodes graph.graph
+    in
+    svg
+        [ Html.Attributes.style "display" "block"
+        , Html.Attributes.style "height" "100%"
+        , Html.Attributes.style "width" "100%"
+        ]
+        [ g [ class [ "links" ] ] <|
+            List.map (drawLinkElement graph.graph) <|
+                Graph.edges graph.graph
+        , g [ class [ "nodes" ] ] <|
+            List.map drawNodeElement nodes
+        , g [ class [ "labels" ] ] <|
+            List.map drawLabelElement nodes
+        ]
+
+
+update : GraphMsg -> FalconGraph -> FalconGraph
+update msg graph =
+    case msg of
+        DragStart nodeId ->
+            { graph | selected = Just nodeId }
+
+        DragAt position ->
+            case graph.selected of
+                Just nodeId ->
+                    { graph | graph = moveNode nodeId position graph.graph }
+
+                Nothing ->
+                    graph
+
+        DragEnd position ->
+            case graph.selected of
+                Just nodeId ->
+                    { graph
+                        | graph = moveNode nodeId position graph.graph
+                        , selected = Nothing
+                    }
+
+                Nothing ->
+                    graph
+
+
+
+-- HELPERS
+
+
+drag : ( Float, Float ) -> GraphMsg
+drag ( x, y ) =
+    DragAt (Coordinate x y)
+
+
+dragEnd : ( Float, Float ) -> GraphMsg
+dragEnd ( x, y ) =
+    DragEnd (Coordinate x y)
+
+
+moveNode : Int -> Coordinate -> GraphImpl -> GraphImpl
+moveNode nodeId position graph =
+    let
+        node : Lens (NodeContext Entity ( FalconConnector, FalconConnector )) (Node Entity)
+        node =
+            let
+                get a =
+                    a.node
+
+                set n a =
+                    { a | node = n }
+            in
+            Lens get set
+
+        label : Lens (Node Entity) Entity
+        label =
+            let
+                get a =
+                    a.label
+
+                set l a =
+                    { a | label = l }
+            in
+            Lens get set
+
+        mover :
+            NodeContext Entity ( FalconConnector, FalconConnector )
+            -> NodeContext Entity ( FalconConnector, FalconConnector )
+        mover ctx =
+            Lens.modify
+                (Lens.compose node label)
+                (\crd -> { crd | x = position.x, y = position.y })
+                ctx
+    in
+    Graph.update nodeId (Maybe.map mover) graph
+
+
+makeGraph : List FalconProcessor -> List ( FalconConnector, FalconConnector ) -> GraphImpl
 makeGraph processors connectors =
     let
         checkConnected : ( FalconProcessor, FalconProcessor, ( FalconConnector, FalconConnector ) ) -> Bool
@@ -107,7 +263,7 @@ makeGraph processors connectors =
         edges
 
 
-decodeFalconGraph : Yaml.Decoder FalconGraph
+decodeFalconGraph : Yaml.Decoder GraphImpl
 decodeFalconGraph =
     Yaml.map2 always
         (Yaml.field "graph" <|
@@ -171,3 +327,61 @@ decodeProcessors =
                 << List.map createProcessor
                 << Dict.toList
             )
+
+
+drawLinkElement : GraphImpl -> Edge ( FalconConnector, FalconConnector ) -> Svg msg
+drawLinkElement graph edge =
+    let
+        coordinate : Entity -> Coordinate
+        coordinate e =
+            Coordinate e.x e.y
+
+        source : Coordinate
+        source =
+            Graph.get edge.from graph
+                |> Maybe.map (coordinate << .label << .node)
+                |> Maybe.withDefault (Coordinate 0.0 0.0)
+
+        target : Coordinate
+        target =
+            Graph.get edge.to graph
+                |> Maybe.map (coordinate << .label << .node)
+                |> Maybe.withDefault (Coordinate 0.0 0.0)
+    in
+    line
+        [ strokeWidth 1
+        , stroke <| Paint Color.blue
+        , x1 source.x
+        , y1 source.y
+        , x2 target.x
+        , y2 target.y
+        ]
+        []
+
+
+drawNodeElement : Node Entity -> Svg GraphMsg
+drawNodeElement node =
+    rect
+        [ TypedSvg.Attributes.InPx.width 120
+        , TypedSvg.Attributes.InPx.height 18
+        , TypedSvg.Attributes.InPx.rx 3
+        , TypedSvg.Attributes.InPx.x (node.label.x - 60)
+        , TypedSvg.Attributes.InPx.y (node.label.y - 9)
+        , TypedSvg.Attributes.fill <| Paint <| Color.red
+        , stroke <| Paint <| Color.red
+        , strokeWidth 7
+        , Mouse.onDown (always (DragStart node.id))
+        ]
+        [ title [] [ Html.text node.label.value.name ]
+        ]
+
+
+drawLabelElement : Node Entity -> Svg msg
+drawLabelElement node =
+    text_
+        [ transform [ Translate node.label.x node.label.y ]
+        , dy (em 0.35)
+        , textAnchor AnchorMiddle
+        , fontSize (Em 0.5)
+        ]
+        [ TypedSvg.Core.text node.label.value.name ]

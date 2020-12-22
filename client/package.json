@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "parcel src/index.html --open",
     "build": "parcel build src/index.html",
-    "test": "jest && elm-test",
+    "test": "jest --passWithNoTests && elm-test",
     "lint": "tsc --noEmit && eslint 'src/**/*.ts' --quiet --fix"
   },
   "repository": {
