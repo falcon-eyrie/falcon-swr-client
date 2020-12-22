@@ -2,9 +2,9 @@ module TestGraphDecoding exposing (suite)
 
 import Expect
 import FalconGraph exposing (FalconGraph, loadGraph)
-import FalconProcessor exposing (FalconProcessor)
+import FalconProcessor exposing (FalconProcessor, saveConnector)
 import Graph
-import Test exposing (Test, describe, test)
+import Test exposing (Test, describe, only, test)
 
 
 simpleGraph : String
@@ -44,6 +44,23 @@ graph:
 """
 
 
+misoFragment : String
+misoFragment =
+    """
+falcon:
+  version: 1.0
+graph:
+  processors:
+    upstream (1-2):
+      class: UpStream
+    downstream:
+      class: DownStream
+
+  connections:
+    - upstream(1-2).out=p:in(1-2).f:downstream
+"""
+
+
 suite : Test
 suite =
     let
@@ -54,6 +71,10 @@ suite =
         complex : Maybe FalconGraph
         complex =
             loadGraph graphFragment |> Result.toMaybe
+
+        miso : Maybe FalconGraph
+        miso =
+            loadGraph misoFragment |> Result.toMaybe
     in
     describe "decoding graphs"
         [ test "simple size" <|
@@ -61,20 +82,30 @@ suite =
                 Expect.equal 2 <|
                     Maybe.withDefault 0 <|
                         Maybe.map Graph.size simple
-        , test "check first node" <|
+        , test "complex size" <|
+            \_ ->
+                Expect.equal 4 <|
+                    Maybe.withDefault 0 <|
+                        Maybe.map Graph.size complex
+        , test "miso size" <|
+            \_ ->
+                Expect.equal 3 <|
+                    Maybe.withDefault 0 <|
+                        Maybe.map Graph.size miso
+        , test "simple: check first node" <|
             \_ ->
                 let
                     result : Maybe FalconProcessor
                     result =
-                        Maybe.map (.value << .label << .node) <|
-                            Maybe.andThen (Graph.get 0) simple
+                        Maybe.andThen (Graph.get 0) simple
+                            |> Maybe.map (.value << .label << .node)
 
                     expected : FalconProcessor
                     expected =
                         FalconProcessor "sink" "ZMQSerializer" []
                 in
                 Expect.equal (Just expected) result
-        , test "check second node" <|
+        , test "simple: check second node" <|
             \_ ->
                 let
                     result : Maybe FalconProcessor
@@ -87,4 +118,29 @@ suite =
                         FalconProcessor "source" "NlxReader" []
                 in
                 Expect.equal (Just expected) result
+        , test "miso: check multi-in" <|
+            \_ ->
+                let
+                    result : List String
+                    result =
+                        Maybe.map
+                            (List.map
+                                (\e ->
+                                    String.join "="
+                                        [ saveConnector <| Tuple.first e.label
+                                        , saveConnector <| Tuple.second e.label
+                                        ]
+                                )
+                                << Graph.edges
+                            )
+                            miso
+                            |> Maybe.withDefault []
+
+                    expected : List String
+                    expected =
+                        [ "p:out.f:upstream2=p:in2.f:downstream"
+                        , "p:out.f:upstream1=p:in1.f:downstream"
+                        ]
+                in
+                Expect.equal result expected
         ]

@@ -81,7 +81,7 @@ type alias FalconConnector =
 {-| A helper type for parsing the special notation
 -}
 type ConnectorPart
-    = Processor String
+    = Processor (List (Maybe String))
     | Port (List (Maybe String))
     | Slot (List (Maybe String))
 
@@ -140,7 +140,7 @@ saveConnector connector =
 
 parseProcessor : String -> List String
 parseProcessor name =
-    case run (extractPart |> andThen parseRangeNotation) name of
+    case run (extractPart |> andThen rangeNotation) name of
         Ok names ->
             List.filterMap identity names
 
@@ -169,33 +169,33 @@ connectorParser =
         procParser =
             succeed Processor
                 |. symbol ".f:"
-                |= extractPart
+                |= (extractPart |> andThen rangeNotation)
 
         portParser : Parser ConnectorPart
         portParser =
             succeed Port
                 |. symbol ".p:"
-                |= (extractPart |> andThen parseRangeNotation)
+                |= (extractPart |> andThen rangeNotation)
 
         slotParser : Parser ConnectorPart
         slotParser =
             succeed Slot
                 |. symbol ".s:"
-                |= (extractPart |> andThen parseRangeNotation)
+                |= (extractPart |> andThen rangeNotation)
     in
     succeed makeConnectors
         |= oneOf
             [ succeed Processor
                 |. symbol "f:"
-                |= extractPart
+                |= (extractPart |> andThen rangeNotation)
             , succeed Port
                 |. symbol "p:"
-                |= (extractPart |> andThen parseRangeNotation)
+                |= (extractPart |> andThen rangeNotation)
             , succeed Slot
                 |. symbol "s:"
-                |= (extractPart |> andThen parseRangeNotation)
+                |= (extractPart |> andThen rangeNotation)
             , succeed Processor
-                |= extractPart
+                |= (extractPart |> andThen rangeNotation)
             ]
         |= oneOf
             [ procParser
@@ -203,7 +203,7 @@ connectorParser =
             , slotParser
             , succeed Port
                 |. symbol "."
-                |= (extractPart |> andThen parseRangeNotation)
+                |= (extractPart |> andThen rangeNotation)
             , succeed (Port [ Nothing ])
             ]
         |= oneOf
@@ -212,7 +212,7 @@ connectorParser =
             , slotParser
             , succeed Slot
                 |. symbol "."
-                |= (extractPart |> andThen parseRangeNotation)
+                |= (extractPart |> andThen rangeNotation)
             , succeed (Slot [ Nothing ])
             ]
         |. end
@@ -233,26 +233,37 @@ makeConnectors a b c =
                 Slot _ ->
                     2
 
+        triple : a -> b -> c -> ( a, b, c )
+        triple x y z =
+            ( x, y, z )
+
         sortConnectorParts : List ConnectorPart -> List ConnectorPart
         sortConnectorParts =
             List.sortBy comparator
     in
     case sortConnectorParts [ a, b, c ] of
-        (Processor proc) :: (Port ports) :: (Slot slots) :: [] ->
-            List.map (makeConnector proc) <| ListE.lift2 Tuple.pair ports slots
+        (Processor procs) :: (Port ports) :: (Slot slots) :: [] ->
+            ListE.lift3 triple procs ports slots
+                |> List.map makeConnector
+                |> List.filterMap identity
 
         _ ->
             []
 
 
-makeConnector : String -> ( Maybe String, Maybe String ) -> FalconConnector
-makeConnector proc ( prt, slt ) =
-    case prt of
-        Nothing ->
-            FalconConnector proc Nothing
+makeConnector : ( Maybe String, Maybe String, Maybe String ) -> Maybe FalconConnector
+makeConnector ( proc, prt, slt ) =
+    let
+        makeConnectorIntrnl : String -> FalconConnector
+        makeConnectorIntrnl procname =
+            case prt of
+                Nothing ->
+                    FalconConnector procname Nothing
 
-        Just name ->
-            FalconConnector proc (Just { name = name, slot = slt })
+                Just name ->
+                    FalconConnector procname (Just { name = name, slot = slt })
+    in
+    Maybe.map makeConnectorIntrnl proc
 
 
 {-| Extract a "part" from the special notation.
@@ -292,8 +303,8 @@ delimited by parentheses. Valid values in a range are integers,
 See: <https://falcon-core.readthedocs.io/en/latest/manual/graphs.html#data-stream-connections-between-processors>
 
 -}
-parseRangeNotation : String -> Parser (List (Maybe String))
-parseRangeNotation name =
+rangeNotation : String -> Parser (List (Maybe String))
+rangeNotation name =
     oneOf
         [ succeed (List.map (\n -> Just (name ++ String.fromInt n)))
             |. spaces

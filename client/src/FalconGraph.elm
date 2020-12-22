@@ -61,8 +61,7 @@ makeGraph processors connectors =
     let
         checkConnected : ( FalconProcessor, FalconProcessor, ( FalconConnector, FalconConnector ) ) -> Bool
         checkConnected ( p1, p2, ( c1, c2 ) ) =
-            (p1.name == c1.processor && p2.name == c2.processor)
-                || (p2.name == c1.processor && p1.name == c2.processor)
+            p1.name == c1.processor && p2.name == c2.processor
 
         whereIs : FalconProcessor -> List FalconProcessor -> Maybe Int
         whereIs p ps =
