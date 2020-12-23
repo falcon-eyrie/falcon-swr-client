@@ -86,7 +86,6 @@ const heartbeat = (connection: ClientConnection): void => {
 };
 
 const ping = (connection: ClientConnection) => {
-    console.log('[HEARTBEAT]');
     const pingMessage = {
         category: 'Ping',
         args: [],
