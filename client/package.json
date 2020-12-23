@@ -7,7 +7,7 @@
     "test": "test"
   },
   "scripts": {
-    "dev": "parcel src/index.html --open",
+    "dev": "parcel src/index.html",
     "build": "parcel build src/index.html",
     "test": "jest --passWithNoTests && elm-test",
     "lint": "tsc --noEmit && eslint 'src/**/*.ts' --quiet --fix"
