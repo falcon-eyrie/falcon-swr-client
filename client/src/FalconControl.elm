@@ -36,12 +36,14 @@ message m =
 
 connect : String -> Cmd msg
 connect addrs =
-    sendMessage (message (Message Control [ addrs ]))
+    sendMessage <|
+        message (Message Control [ addrs ])
 
 
 resources : Cmd msg
 resources =
-    sendMessage (message (Message Falcon [ "resources", "list" ]))
+    sendMessage <|
+        message (Message Falcon [ "resources", "list" ])
 
 
 
