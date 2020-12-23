@@ -1,4 +1,4 @@
-port module Main exposing (..)
+module Main exposing (main)
 
 import Browser
 import Browser.Events
@@ -6,16 +6,16 @@ import Dict
 import Element exposing (..)
 import Element.Background as Background
 import Element.Font as Font
-import Element.Input exposing (button)
+import Element.Input as Input
+import FalconControl as FC
 import FalconGraph as FG
 import File exposing (File)
 import File.Select as Select
-import Html exposing (Html)
+import Html
 import Html.Attributes
 import Html.Events
 import Html.Events.Extra.Mouse as Mouse
 import Json.Decode as Json
-import Json.Encode
 import Status
 import Task
 import Time exposing (toHour, toMinute, toSecond)
@@ -40,31 +40,28 @@ type LogEntry
 
 type FalconMessage
     = Log LogEntry
-      --    | Event (Array RippleEvent)
     | Response ( List String, List String )
     | StatusMessage Status.Actor Bool String
 
 
+type Connection
+    = NotConnected String
+    | Connecting String
+    | Connected String
+
+
 type alias Model =
     { status : Status.Status
+    , falcon : Connection
     , graph : Maybe FG.FalconGraph
     , log : List LogEntry
+    , resources : List String
     }
 
 
-init : () -> ( Model, Cmd Msg )
-init _ =
-    ( { status = Status.init
-      , graph = Nothing
-      , log = []
-      }
-    , Cmd.none
-    )
-
-
-type FalconControl
-    = FalconStart
-    | FalconStop
+type RequestCategory
+    = Falcon
+    | Bridge
 
 
 type Msg
@@ -73,7 +70,20 @@ type Msg
     | YamlLoaded String
     | Recv Json.Value
     | GraphControl FG.GraphMsg
-    | Control FalconControl
+    | ChangeServerInput String
+    | Connect
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { status = Status.init
+      , falcon = NotConnected ""
+      , graph = Nothing
+      , log = []
+      , resources = [ "resource://test.yml" ]
+      }
+    , Cmd.none
+    )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -115,8 +125,36 @@ update msg model =
             , Cmd.none
             )
 
-        Control control ->
-            ( model, controlServer control )
+        ChangeServerInput addrs ->
+            ( { model | falcon = NotConnected addrs }, Cmd.none )
+
+        Connect ->
+            ( { model | falcon = connecting model.falcon }
+            , FC.connect (address model.falcon)
+            )
+
+
+connecting : Connection -> Connection
+connecting c =
+    case c of
+        NotConnected addr ->
+            Connecting addr
+
+        _ ->
+            c
+
+
+address : Connection -> String
+address c =
+    case c of
+        NotConnected addr ->
+            addr
+
+        Connecting addr ->
+            addr
+
+        Connected addr ->
+            addr
 
 
 nativeReceive : Model -> Json.Value -> Model
@@ -125,8 +163,6 @@ nativeReceive model data =
         Ok (Log log) ->
             { model | log = log :: model.log }
 
-        -- Ok (Event events) ->
-        --     { model | events = Array.append model.events events }
         Ok (Response response) ->
             fromResponse model response
 
@@ -146,6 +182,9 @@ fromResponse model response =
     case response of
         ( [ "graph", "state" ], [ status ] ) ->
             { model | status = Status.update model.status Status.Falcon True status }
+
+        ( [ "resources", "list" ], resources ) ->
+            { model | resources = resources }
 
         _ ->
             model
@@ -222,10 +261,39 @@ connectionStatus model =
 
             else
                 Font.color green
+
+        label : Input.Label Msg
+        label =
+            Input.labelLeft
+                [ Font.color (rgb255 255 255 255) ]
+                (text "Falcon Connection:")
+
+        addressInput : Connection -> Element Msg
+        addressInput c =
+            case c of
+                NotConnected a ->
+                    Input.text
+                        []
+                        { label = label
+                        , onChange = ChangeServerInput
+                        , placeholder = Nothing
+                        , text = a
+                        }
+
+                Connecting a ->
+                    text ("Connecting to... (" ++ a ++ ")")
+
+                Connected a ->
+                    text ("Connected to " ++ a)
     in
     row
         [ spacing 20 ]
-        [ el [ Font.color (rgb255 255 255 255) ] (text "Connection:")
+        [ addressInput model.falcon
+        , Input.button
+            [ Font.color (rgb255 255 255 255) ]
+            { onPress = Just Connect
+            , label = text "🔗"
+            }
         , column
             []
             [ el [ bridgeColour ] (text "Bridge")
@@ -250,46 +318,10 @@ mainApp model =
         ]
 
 
-mainMenu : Element Msg
-mainMenu =
-    column
-        [ width <| maximum 200 fill
-        , height fill
-        , Background.color (rgb255 255 0 0)
-        , padding 10
-        , spacing 10
-        ]
-        [ text "Main Menu"
-        ]
-
-
 fileSelect : Element Msg
 fileSelect =
     el [ centerX, centerY ] <|
         inputButton "Load graph from file" YamlRequested
-
-
-type alias Window =
-    { x : Float
-    , y : Float
-    , width : Float
-    , height : Float
-    , maximised : Bool
-    }
-
-
-window : Window -> List (Html msg) -> Element msg
-window w children =
-    html <|
-        Html.div
-            [ Html.Attributes.style "position" "absolute"
-            , Html.Attributes.style "left" (String.fromFloat w.x ++ "px")
-            , Html.Attributes.style "top" (String.fromFloat w.y ++ "px")
-            , Html.Attributes.style "width" (String.fromFloat w.width ++ "px")
-            , Html.Attributes.style "height" (String.fromFloat w.height ++ "px")
-            , Html.Attributes.style "background" "lightBlue"
-            ]
-            children
 
 
 mainPlot : Element Msg
@@ -376,7 +408,13 @@ displayYAML model =
     <|
         case model.graph of
             Nothing ->
-                fileSelect
+                column
+                    [ height fill
+                    , width fill
+                    ]
+                    (List.map text model.resources
+                        ++ [ fileSelect ]
+                    )
 
             Just graph ->
                 column
@@ -397,15 +435,20 @@ graphControlToolbar =
         , spacing 10
         , Font.color (rgb255 255 255 255)
         ]
-        [ button
+        [ Input.button
             []
             { label = text "⏹"
             , onPress = Nothing -- Just (Control FalconStop)
             }
-        , button
+        , Input.button
             []
             { label = text "▶"
             , onPress = Nothing -- Just (Control FalconStart)
+            }
+        , Input.button
+            []
+            { label = text "✓"
+            , onPress = Nothing
             }
         ]
 
@@ -563,12 +606,8 @@ decodeStatusMessage =
 
 
 -- SUBSCRIPTIONS AND PORTS
-
-
-port sendMessage : Json.Encode.Value -> Cmd msg
-
-
-port messageReceiver : (Json.Value -> msg) -> Sub msg
+-- port sendMessage : Json.Encode.Value -> Cmd msg
+-- port messageReceiver : (Json.Value -> msg) -> Sub msg
 
 
 subscriptions : Model -> Sub Msg
@@ -580,7 +619,7 @@ subscriptions model =
     in
     case model.graph of
         Nothing ->
-            messageReceiver Recv
+            FC.receiveMessage Recv
 
         Just _ ->
             Sub.batch
@@ -588,39 +627,31 @@ subscriptions model =
                     (Json.map (.clientPos >> hackFix >> FG.drag >> GraphControl) Mouse.eventDecoder)
                 , Browser.Events.onMouseUp
                     (Json.map (.clientPos >> hackFix >> FG.dragEnd >> GraphControl) Mouse.eventDecoder)
-                , messageReceiver Recv
+                , FC.receiveMessage Recv
                 ]
 
 
 
 -- INTEROP UTILITIES
-
-
-checkServerStatus : Cmd msg
-checkServerStatus =
-    sendMessage
-        (Json.Encode.list identity
-            [ Json.Encode.string "graph"
-            , Json.Encode.string "state"
-            ]
-        )
-
-
-controlServer : FalconControl -> Cmd msg
-controlServer command =
-    let
-        action =
-            case command of
-                FalconStart ->
-                    Json.Encode.string "start"
-
-                FalconStop ->
-                    Json.Encode.string "stop"
-    in
-    sendMessage (Json.Encode.list identity [ Json.Encode.string "graph", action ])
-
-
-
+-- checkServerStatus : Cmd msg
+-- checkServerStatus =
+--     sendMessage
+--         (Json.Encode.list identity
+--             [ Json.Encode.string "graph"
+--             , Json.Encode.string "state"
+--             ]
+--         )
+-- controlServer : FalconControl -> Cmd msg
+-- controlServer command =
+--     let
+--         action =
+--             case command of
+--                 FalconStart ->
+--                     Json.Encode.string "start"
+--                 FalconStop ->
+--                     Json.Encode.string "stop"
+--     in
+--     sendMessage (Json.Encode.list identity [ Json.Encode.string "graph", action ])
 -- MAIN PROGRAM
 
 

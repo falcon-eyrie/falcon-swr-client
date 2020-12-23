@@ -9,22 +9,22 @@ const app = Elm.Main.init({
 });
 
 const errors: Client.ErrorHandler = (message: string, connected: boolean) => {
-    app.ports.messageReceiver.send(Client.errorMessage(message, connected));
+    app.ports.receiveMessage.send(Client.errorMessage(message, connected));
     console.error(`[ERROR]: ${message}`);
 };
 
 const messages: Client.MessageHandler = (message: Client.FalconMessage): void => {
     switch (message.type) {
         case 'Log':
-            app.ports.messageReceiver.send(message);
+            app.ports.receiveMessage.send(message);
             break;
 
         case 'Response':
-            app.ports.messageReceiver.send(message);
+            app.ports.receiveMessage.send(message);
             break;
 
         case 'Status':
-            app.ports.messageReceiver.send(message);
+            app.ports.receiveMessage.send(message);
             break;
 
         case 'Events':
