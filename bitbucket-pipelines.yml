@@ -26,19 +26,20 @@ pipelines:
             - target/debug/falcon-bridge
 
   tags:
-    - step:
-        name: 'Build Client'
-        script:
-          - cd client/
-          - npm ci
-          - npm run build
-        artifacts:
-          - dist/**
+    'v*':
+      - step:
+          name: 'Build Client'
+          script:
+            - cd client/
+            - npm ci
+            - npm run build
+          artifacts:
+            - dist/**
 
-    - step:
-        name: 'Build Bridge'
-        script:
-          - cd falcon-bridge/
-          - cargo build --release
-        artifacts:
-          - build/release/falcon-bridge
+      - step:
+          name: 'Build Bridge'
+          script:
+            - cd falcon-bridge/
+            - cargo build --release
+          artifacts:
+            - build/release/falcon-bridge
