@@ -19,6 +19,7 @@ pipelines:
       - step:
           name: 'Test Bridge'
           script:
+            - sudo apt install -y libzmq3-dev
             - cd falcon-bridge/
             - cargo test
             - cargo build
@@ -39,6 +40,7 @@ pipelines:
       - step:
           name: 'Build Bridge for GNU/Linux'
           script:
+            - sudo apt install -y libzmq3-dev
             - cd falcon-bridge/
             - cargo build --release
           artifacts:
