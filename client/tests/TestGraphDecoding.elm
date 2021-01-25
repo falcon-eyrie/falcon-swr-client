@@ -1,10 +1,12 @@
 module TestGraphDecoding exposing (suite)
 
+import Dict
 import Expect
 import FalconGraph exposing (FalconGraph, loadGraph)
 import FalconProcessor exposing (FalconProcessor, saveConnector)
 import Graph
 import Test exposing (Test, describe, test)
+import Yaml.Decode exposing (Value, fromString, value)
 
 
 simpleGraph : String
@@ -20,6 +22,10 @@ graph:
       class: ZMQSerializer
   connections:
     - source.hp=sink.data
+options:
+  source:
+    options:
+     some option: 4
 """
 
 
@@ -41,6 +47,7 @@ graph:
     - source.cx=ripple_filter2.data
     - ripple_filter1.data=HIPPOCAMPUS_detector.data.0
     - ripple_filter2.data=HIPPOCAMPUS_detector.data.1
+options:
 """
 
 
@@ -58,6 +65,7 @@ graph:
 
   connections:
     - upstream(1-2).out=p:in(1-2).f:downstream
+options:
 """
 
 
@@ -102,7 +110,7 @@ suite =
 
                     expected : FalconProcessor
                     expected =
-                        FalconProcessor "sink" "ZMQSerializer" []
+                        FalconProcessor "sink" "ZMQSerializer" [] Dict.empty
                 in
                 Expect.equal (Just expected) result
         , test "simple: check second node" <|
@@ -113,11 +121,16 @@ suite =
                         Maybe.map (.value << .label << .node) <|
                             Maybe.andThen (Graph.get 1 << .graph) simple
 
-                    expected : FalconProcessor
+                    expected : Maybe FalconProcessor
                     expected =
-                        FalconProcessor "source" "NlxReader" []
+                        fromString value "4"
+                            |> Result.toMaybe
+                            |> Maybe.map
+                                (\value4 ->
+                                    FalconProcessor "source" "NlxReader" [] (Dict.fromList [ ( "some option", value4 ) ])
+                                )
                 in
-                Expect.equal (Just expected) result
+                Expect.equal expected result
         , test "miso: check multi-in" <|
             \_ ->
                 let

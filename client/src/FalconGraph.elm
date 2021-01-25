@@ -265,12 +265,10 @@ makeGraph processors connectors =
 
 decodeFalconGraph : Yaml.Decoder GraphImpl
 decodeFalconGraph =
-    Yaml.map2 always
-        (Yaml.field "graph" <|
-            Yaml.map2 makeGraph
-                (Yaml.field "processors" decodeProcessors)
-                (Yaml.field "connections" decodeConnections)
-        )
+    Yaml.map4 (\procs conns opts _ -> makeGraph (attachOptions procs opts) conns)
+        (Yaml.at [ "graph", "processors" ] decodeProcessors)
+        (Yaml.at [ "graph", "connections" ] decodeConnections)
+        (Yaml.field "options" decodeOptions)
         (Yaml.at [ "falcon", "version" ] Yaml.float)
 
 
@@ -314,19 +312,45 @@ decodeConnections =
 decodeProcessors : Yaml.Decoder (List FalconProcessor)
 decodeProcessors =
     let
-        createProcessor : ( String, String ) -> List FalconProcessor
-        createProcessor ( name, class ) =
+        createProcessor : ( String, ( String, Maybe (Dict.Dict String Yaml.Value) ) ) -> List FalconProcessor
+        createProcessor ( name, ( class, options ) ) =
             parseProcessor name
-                |> List.map (\n -> FalconProcessor n class [])
+                |> List.map (\n -> FalconProcessor n class [] (Maybe.withDefault Dict.empty options))
     in
     Yaml.dict
-        (Yaml.field "class" Yaml.string)
+        (Yaml.map2 Tuple.pair
+            (Yaml.field "class" Yaml.string)
+            (Yaml.maybe (Yaml.field "options" (Yaml.dict Yaml.value)))
+        )
         |> Yaml.andThen
             (Yaml.succeed
                 << ListE.andThen identity
                 << List.map createProcessor
                 << Dict.toList
             )
+
+
+decodeOptions : Yaml.Decoder (Dict.Dict String (Dict.Dict String Yaml.Value))
+decodeOptions =
+    Yaml.maybe (Yaml.dict <| Yaml.field "options" (Yaml.dict Yaml.value))
+        |> Yaml.andThen (\a -> Yaml.succeed (Maybe.withDefault Dict.empty a))
+
+
+attachOptions : List FalconProcessor -> Dict.Dict String (Dict.Dict String Yaml.Value) -> List FalconProcessor
+attachOptions procs opts =
+    let
+        attachOptionsImpl : FalconProcessor -> FalconProcessor
+        attachOptionsImpl proc =
+            FalconProcessor
+                proc.name
+                proc.class
+                proc.ports
+                (Dict.union
+                    proc.options
+                    (Maybe.withDefault Dict.empty (Dict.get proc.name opts))
+                )
+    in
+    List.map attachOptionsImpl procs
 
 
 drawLinkElement : GraphImpl -> Edge ( FalconConnector, FalconConnector ) -> Svg msg
