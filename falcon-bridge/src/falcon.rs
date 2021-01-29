@@ -1,0 +1,243 @@
+use std::convert::TryFrom;
+use std::default::Default;
+use std::sync::{Arc, RwLock};
+use std::thread;
+use std::time::Duration;
+
+use log::{debug, error};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use uuid::Uuid;
+
+use crate::model::{downsample, FalconEvents, FalconLog, FalconSignal, ProxyMessage};
+
+const REQ_POLL_TIMEOUT: i64 = 1000; // ms
+const SUB_POLL_TIMEOUT: i64 = 150; // ms
+const SLEEP_TIMEOUT: u64 = 150; // ms
+
+const REQUEST_PORT: i32 = 5555;
+const LOG_PORT: i32 = 5556;
+const EVENT_PORT: i32 = 7777;
+
+#[derive(Debug)]
+pub struct FalconRequest {
+    pub from: Uuid,
+    pub data: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct FalconResponse {
+    pub to: Uuid,
+    pub data: Vec<Vec<String>>,
+}
+
+pub struct FalconClient {
+    context: zmq::Context,
+    server_address: Option<String>, // None when not connected
+    handles: Vec<JoinHandle<()>>,
+    running: bool,
+}
+
+impl FalconClient {
+    pub fn new() -> Self {
+        // INFO: The failure modes for socket creation are
+        //       terminal so I'm fine with panicing if
+        //       they happen. See: http://api.zeromq.org/master:zmq-socket#toc26
+        // TODO: Threads own their own sockets but DO NOT
+        //       do any connect()/disconnect() error handling.
+        //       This needs to be fixed.
+
+        FalconClient {
+            context: zmq::Context::new(),
+            server_address: None,
+            handles: Default::default(),
+            running: true,
+        }
+    }
+
+    pub fn connect(&mut self, address: &String) {
+        self.server_address = match self.server_address.clone() {
+            Some(addr) => Some(addr),
+            None => Some(address.clone()),
+        }
+    }
+
+    pub fn disconnect(&mut self) {
+        self.server_address = match self.server_address {
+            Some(_) => None,
+            None => None,
+        }
+    }
+
+    pub fn terminate(&mut self) {
+        self.running = false;
+        for handle in &self.handles {
+            handle.abort();
+        }
+    }
+}
+
+// This function should be run in its own thread
+pub fn requests(
+    client: Arc<RwLock<FalconClient>>,
+    tx: mpsc::Sender<FalconResponse>,
+    mut rx: mpsc::Receiver<FalconRequest>,
+) {
+    let mut connected = false;
+    let mut address = String::from("");
+
+    let socket = client.read().unwrap().context.socket(zmq::REQ).unwrap();
+
+    while client.read().unwrap().running {
+        match rx.blocking_recv() {
+            Some(req) => {
+                match &client.read().unwrap().server_address {
+                    Some(addr) => {
+                        if !connected {
+                            socket
+                                .connect(format!("tcp://{}:{}", addr, REQUEST_PORT).as_str())
+                                .unwrap();
+                            debug!("Connected to tcp://{}:{}", addr, REQUEST_PORT);
+                            connected = true;
+                            address = addr.clone();
+                        }
+
+                        loop {
+                            // Send to socket, retrying on timeout
+                            debug!("Sending request: {:?}", req);
+                            match socket.send_multipart(req.data.iter(), 0) {
+                                Ok(_) => match socket.poll(zmq::POLLIN, REQ_POLL_TIMEOUT) {
+                                    Ok(1) => {
+                                        tx.blocking_send(FalconResponse {
+                                            to: req.from,
+                                            data: vec![
+                                                req.data,
+                                                socket
+                                                    .recv_multipart(0)
+                                                    .unwrap()
+                                                    .into_iter()
+                                                    .map(|part| String::from_utf8(part).unwrap())
+                                                    .collect(),
+                                            ],
+                                        })
+                                        .unwrap();
+                                        break;
+                                    }
+
+                                    otherwise => error!("No response received: {:?}", otherwise),
+                                },
+                                Err(msg) => {
+                                    error!("Failed to send {}", msg);
+                                    break;
+                                }
+                            };
+                        }
+                    }
+
+                    None => {
+                        if connected {
+                            socket
+                                .disconnect(format!("tcp://{}:{}", address, REQUEST_PORT).as_str())
+                                .unwrap();
+                            connected = false;
+                        }
+                    }
+                }
+            }
+
+            None => {
+                error!(r#"Failed to receive a message, quitting"#);
+                rx.close();
+                break;
+            }
+        };
+    }
+}
+
+// This function should be run in its own thread
+pub fn subscribe(client: Arc<RwLock<FalconClient>>, tx: mpsc::Sender<ProxyMessage>) {
+    let mut connected = false;
+    let mut address = String::from("");
+    let logging = client.read().unwrap().context.socket(zmq::SUB).unwrap();
+    let ev = client.read().unwrap().context.socket(zmq::SUB).unwrap();
+
+    let mut poll_items = [
+        logging.as_poll_item(zmq::POLLIN),
+        ev.as_poll_item(zmq::POLLIN),
+    ];
+
+    let mut msg = zmq::Message::new();
+
+    while client.read().unwrap().running {
+        match &client.read().unwrap().server_address {
+            None => {
+                if connected {
+                    logging
+                        .disconnect(format!("tcp://{}:{}", address, LOG_PORT).as_str())
+                        .unwrap();
+                    ev.disconnect(format!("tcp://{}:{}", address, EVENT_PORT).as_str())
+                        .unwrap();
+                    debug!("Disonnected from tcp://{}:{}", address, EVENT_PORT);
+                    connected = false;
+                }
+                thread::sleep(Duration::from_millis(SLEEP_TIMEOUT));
+            }
+            Some(addr) => {
+                if !connected {
+                    logging
+                        .connect(format!("tcp://{}:{}", addr, LOG_PORT).as_str())
+                        .unwrap();
+                    logging.set_subscribe(b"").unwrap();
+
+                    ev.connect(format!("tcp://{}:{}", addr, EVENT_PORT).as_str())
+                        .unwrap();
+                    ev.set_subscribe(b"").unwrap();
+
+                    debug!("Connected to tcp://{}:{}", addr, LOG_PORT);
+                    debug!("Connected to tcp://{}:{}", addr, EVENT_PORT);
+                    connected = true;
+                    address = addr.clone();
+                }
+
+                match zmq::poll(&mut poll_items, SUB_POLL_TIMEOUT) {
+                    Ok(_) => {
+                        if poll_items[0].is_readable() {
+                            let data: Vec<String> = logging
+                                .recv_multipart(0)
+                                .unwrap()
+                                .into_iter()
+                                .map(|part| String::from_utf8(part).unwrap())
+                                .collect();
+                            debug!("Received log data: {:?}", data);
+                            let res = FalconLog::try_from(&data)
+                                .map(|message| tx.blocking_send(ProxyMessage::Log(message)));
+                            if let Err(e) = res {
+                                error!("Failed to send logs: #{:?}", e);
+                            }
+                        }
+
+                        if poll_items[1].is_readable() {
+                            ev.recv(&mut msg, 0).unwrap();
+                            let events: Vec<FalconSignal> = (*msg)
+                                .to_vec()
+                                .chunks_exact(std::mem::size_of::<FalconSignal>())
+                                .map(FalconSignal::from)
+                                .collect();
+                            debug!("Received {} events.", events.len());
+                            let res = tx.blocking_send(ProxyMessage::Events(FalconEvents {
+                                target: String::from(""),
+                                events: downsample(10, events),
+                            }));
+
+                            if let Err(e) = res {
+                                error!("Failed to send events: #{:?}", e);
+                            }
+                        }
+                    }
+
+                    Err(err) => error!("Error polling zmq: {}", err),
+                }
+            }
+        }
+    }
+}
