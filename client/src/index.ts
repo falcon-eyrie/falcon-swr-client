@@ -15,24 +15,23 @@ const errors: Client.ErrorHandler = (message: string, connected: boolean) => {
 
 const messages: Client.MessageHandler = (message: Client.FalconMessage): void => {
     switch (message.type) {
-        case 'Log':
-            app.ports.receiveMessage.send(message);
-            break;
-
-        case 'Response':
-            app.ports.receiveMessage.send(message);
-            break;
-
+        case 'log': /* Falls through */
+        case 'response': /* Falls through */
+        case 'ack': /* Falls through */
         case 'Status':
             app.ports.receiveMessage.send(message);
             break;
 
-        case 'Events':
+        case 'events':
             if (chartdata[message.message.target] !== undefined) {
                 chartdata[message.message.target](message.message.events);
             } else {
                 console.log(`[ERROR] unknown message target: ${message.message.target}`);
             }
+            break;
+
+        default:
+            console.log(`[ERROR] unknown message type: ${message.type}`);
             break;
     }
 };

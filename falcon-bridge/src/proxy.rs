@@ -125,7 +125,7 @@ impl Proxy {
             model::ClientRequest::Ping => {
                 self.send_targeted(request.client_id, model::ProxyMessage::Pong)
             }
-            model::ClientRequest::Control(ctrl) => self.process_control(&ctrl),
+            model::ClientRequest::Control(ctrl) => self.process_control(request.client_id, &ctrl),
             model::ClientRequest::Falcon(req) => {
                 if let Err(err) = proxy_request_tx
                     .send_timeout(
@@ -143,13 +143,22 @@ impl Proxy {
         }
     }
 
-    fn process_control(&self, control: &model::ProxyControl) {
-        match control {
+    fn process_control(&self, client: Uuid, control: &model::ProxyControl) {
+        let op = match control {
             model::ProxyControl::Connect(addr) => {
-                self.falcon_client.write().unwrap().connect(&addr)
+                self.falcon_client.write().unwrap().connect(&addr);
+                "connected"
             }
-            model::ProxyControl::Disconnect => self.falcon_client.write().unwrap().disconnect(),
-            model::ProxyControl::Terminate => self.falcon_client.write().unwrap().terminate(),
-        }
+            model::ProxyControl::Disconnect => {
+                self.falcon_client.write().unwrap().disconnect();
+                "disconnected"
+            }
+            model::ProxyControl::Terminate => {
+                self.falcon_client.write().unwrap().terminate();
+                "terminated"
+            }
+        };
+
+        self.send_targeted(client, model::ProxyMessage::Ack(String::from(op)));
     }
 }

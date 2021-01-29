@@ -2,9 +2,9 @@
 
 ## Alpha 1
 
-- [ ] launch client by running a single program (./falcon-client; or double-clicking an icon)
-- [-] Interactive connection/disconnection/reconnection to/from a running Falcon server instance
-    -[-] Bridge should not automatically try to connect to Falcon
+- [x] launch client by running a single program (./falcon-client; or double-clicking an icon)
+- [x] Interactive connection/disconnection/reconnection to/from a running Falcon server instance
+    - [x] Bridge should not automatically try to connect to Falcon
 - [ ] Load a YAML graph from Falcon and editing options
     - [x] Correctly parse the YAML
     - [ ] Send the Graph to the server
