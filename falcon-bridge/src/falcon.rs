@@ -4,7 +4,7 @@ use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
 
-use log::{debug, error};
+use log::{debug, error, info};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -146,7 +146,7 @@ pub fn requests(
             }
 
             None => {
-                error!(r#"Failed to receive a message, quitting"#);
+                info!(r#"Failed to receive a message, quitting"#);
                 rx.close();
                 break;
             }

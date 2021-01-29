@@ -23,8 +23,14 @@ pipelines:
             - cd falcon-bridge/
             - cargo test
             - cargo build
-          artifacts:
-            - target/debug/falcon-bridge
+
+    - step:
+        name: 'Build'
+        script:
+          - sudo apt install -y make libzmq3-dev
+          - make
+        artifacts:
+          - falcon-bridge/target/release/falcon-bridge
 
   tags:
     'v*':

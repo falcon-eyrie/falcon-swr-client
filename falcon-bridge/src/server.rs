@@ -56,14 +56,16 @@ impl Server {
                 .expect("failed to install CTRL+C signal handler");
         };
 
-        // let cors = warp::cors()
-        //     .allow_origin("http://localhost:1234")
-        //     .allow_origin("http://localhost:8000")
-        //     .allow_methods(vec!["GET"]);
+        let cors = warp::cors()
+            .allow_origin("http://localhost:1234")
+            .allow_origin("http://localhost:8000")
+            .allow_origin("http://localhost:7778")
+            .allow_methods(vec!["GET"]);
 
         let path = warp::path::end()
             // Just respond with 200 OK (TODO: eventually serve the web app. See: https://doc.rust-lang.org/std/macro.include_str.html)
-            .map(warp::reply)
+            .map(|| warp::reply::html(std::include_str!("index.html")))
+            .with(cors)
             .or(bridge);
 
         let (_, serving) =
