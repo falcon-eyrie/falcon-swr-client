@@ -18,6 +18,7 @@ import FalconProcessor
         , FalconProcessor
         , parseConnector
         , parseProcessor
+        , saveConnector
         )
 import Force
 import Graph exposing (Edge, Graph, Node, NodeContext)
@@ -109,8 +110,8 @@ loadGraph yaml =
 
 
 saveGraph : FalconGraph -> String
-saveGraph _ =
-    ""
+saveGraph graph =
+    Encode.toString 4 (encodeFalconGraph graph)
 
 
 drawGraph : FalconGraph -> Html GraphMsg
@@ -351,6 +352,69 @@ attachOptions procs opts =
                 )
     in
     List.map attachOptionsImpl procs
+
+
+encodeFalconGraph : FalconGraph -> Encode.Encoder
+encodeFalconGraph graph =
+    Encode.record
+        [ ( "falcon", Encode.record [ ( "version", Encode.float 1.0 ) ] )
+        , ( "graph"
+          , Encode.record
+                [ ( "processors"
+                  , encodeProcessors <|
+                        List.map (.value << .label) <|
+                            Graph.nodes graph.graph
+                  )
+                , ( "connections"
+                  , encodeConnections (List.map .label (Graph.edges graph.graph))
+                  )
+                ]
+          )
+        , ( "options"
+          , encodeOptions <|
+                Dict.fromList <|
+                    List.map (\node -> ( node.label.value.name, node.label.value.options )) <|
+                        Graph.nodes graph.graph
+          )
+        ]
+
+
+encodeProcessors : List FalconProcessor -> Encode.Encoder
+encodeProcessors processors =
+    let
+        encodeProcessor : FalconProcessor -> Encode.Encoder
+        encodeProcessor proc =
+            Encode.record
+                [ ( "class", Encode.string proc.class )
+                ]
+    in
+    List.map (\proc -> ( proc.name, proc )) processors
+        |> Dict.fromList
+        |> Encode.dict identity encodeProcessor
+
+
+encodeConnections : List ( FalconConnector, FalconConnector ) -> Encode.Encoder
+encodeConnections =
+    let
+        encodeConnection : ( FalconConnector, FalconConnector ) -> Encode.Encoder
+        encodeConnection ( from, to ) =
+            Encode.string
+                (saveConnector from ++ "=" ++ saveConnector to)
+    in
+    Encode.list encodeConnection
+
+
+encodeOptions : Dict.Dict String (Dict.Dict String Yaml.Value) -> Encode.Encoder
+encodeOptions opts =
+    let
+        encodeOptionDict : Dict.Dict String Yaml.Value -> Encode.Encoder
+        encodeOptionDict options =
+            Encode.record
+                [ ( "options", Encode.dict identity Encode.value options )
+                ]
+    in
+    Dict.filter (\_ v -> Dict.size v > 0) opts
+        |> Encode.dict identity encodeOptionDict
 
 
 drawLinkElement : GraphImpl -> Edge ( FalconConnector, FalconConnector ) -> Svg msg

@@ -1,6 +1,15 @@
-port module FalconControl exposing (connect, disconnect, getGraph, receiveMessage, resources)
+port module FalconControl exposing
+    ( build
+    , connect
+    , disconnect
+    , getGraph
+    , receiveMessage
+    , resources
+    , start
+    , stop
+    )
 
-import FalconGraph exposing (FalconGraph)
+import FalconGraph exposing (FalconGraph, saveGraph)
 import Json.Decode as Decode
 import Json.Encode as Encode
 
@@ -61,6 +70,12 @@ message m =
         ]
 
 
+build : FalconGraph -> Cmd msg
+build graph =
+    sendMessage <|
+        message (Request [ "graph", "build", saveGraph graph ])
+
+
 connect : String -> Cmd msg
 connect addrs =
     sendMessage <|
@@ -83,6 +98,18 @@ getGraph : String -> Cmd msg
 getGraph uri =
     sendMessage <|
         message (Request [ "resources", "graphs", uri ])
+
+
+start : Cmd msg
+start =
+    sendMessage <|
+        message (Request [ "graph", "start" ])
+
+
+stop : Cmd msg
+stop =
+    sendMessage <|
+        message (Request [ "graph", "stop" ])
 
 
 

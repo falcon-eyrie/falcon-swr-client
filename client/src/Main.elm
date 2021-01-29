@@ -75,6 +75,9 @@ type Msg
     | Connect
     | Disconnect
     | SelectResource String
+    | BuildGraph
+    | StartGraph
+    | StopGraph
 
 
 init : () -> ( Model, Cmd Msg )
@@ -128,6 +131,15 @@ update msg model =
 
         SelectResource res ->
             ( model, FC.getGraph res )
+
+        BuildGraph ->
+            ( model, Maybe.withDefault Cmd.none <| Maybe.map FC.build model.graph )
+
+        StartGraph ->
+            ( model, FC.start )
+
+        StopGraph ->
+            ( model, FC.stop )
 
 
 guiLoadGraph : Model -> String -> Model
@@ -219,10 +231,6 @@ nativeReceive model data =
             )
 
         Err err ->
-            let
-                _ =
-                    Debug.log "decode" <| Json.errorToString err
-            in
             ( { model
                 | status = Status.setError model.status <| Json.errorToString err
               }
@@ -531,17 +539,17 @@ graphControlToolbar =
         [ Input.button
             []
             { label = text "⏹"
-            , onPress = Nothing -- Just (Control FalconStop)
+            , onPress = Just StopGraph
             }
         , Input.button
             []
             { label = text "▶"
-            , onPress = Nothing -- Just (Control FalconStart)
+            , onPress = Just StartGraph
             }
         , Input.button
             []
             { label = text "⭱"
-            , onPress = Nothing
+            , onPress = Just BuildGraph
             }
         ]
 

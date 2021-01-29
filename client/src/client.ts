@@ -62,6 +62,7 @@ export type FalconMessage =
     | FalconMessageEvents
     | FalconMessageResponse
     | FalconMessagePong
+    | FalconMessageAck
     | FalconMessageStatus;
 
 export type MessageHandler = (message: FalconMessage) => void;
