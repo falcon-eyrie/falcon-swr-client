@@ -4,7 +4,7 @@ use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Clone, Default)]
 #[repr(C)]
 pub struct FalconSignal {
     timestamp: u64,
@@ -40,13 +40,21 @@ pub fn downsample(buckets: usize, events: Vec<FalconSignal>) -> Vec<FalconSignal
             vec![
                 chunk
                     .iter()
-                    .max_by(|x, y| x.signal.partial_cmp(&y.signal).unwrap())
-                    .unwrap()
+                    .max_by(|x, y| {
+                        x.signal.partial_cmp(&y.signal).expect(
+                            format!("No ordering between {} and {}", x.signal, y.signal).as_str(),
+                        )
+                    })
+                    .unwrap_or(&Default::default())
                     .clone(),
                 chunk
                     .iter()
-                    .min_by(|x, y| x.signal.partial_cmp(&y.signal).unwrap())
-                    .unwrap()
+                    .min_by(|x, y| {
+                        x.signal.partial_cmp(&y.signal).expect(
+                            format!("No ordering between {} and {}", x.signal, y.signal).as_str(),
+                        )
+                    })
+                    .unwrap_or(&Default::default())
                     .clone(),
             ]
         })
@@ -131,6 +139,9 @@ pub enum ProxyMessage {
 
     #[serde(rename = "response")]
     Response(Vec<Vec<String>>),
+
+    #[serde(rename = "ack")]
+    Ack(String),
 }
 
 #[derive(Debug, Clone)]

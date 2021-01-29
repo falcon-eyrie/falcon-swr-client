@@ -18,6 +18,7 @@ import FalconProcessor
         , FalconProcessor
         , parseConnector
         , parseProcessor
+        , saveConnector
         )
 import Force
 import Graph exposing (Edge, Graph, Node, NodeContext)
@@ -109,8 +110,8 @@ loadGraph yaml =
 
 
 saveGraph : FalconGraph -> String
-saveGraph _ =
-    ""
+saveGraph graph =
+    Encode.toString 4 (encodeFalconGraph graph)
 
 
 drawGraph : FalconGraph -> Html GraphMsg
@@ -265,12 +266,10 @@ makeGraph processors connectors =
 
 decodeFalconGraph : Yaml.Decoder GraphImpl
 decodeFalconGraph =
-    Yaml.map2 always
-        (Yaml.field "graph" <|
-            Yaml.map2 makeGraph
-                (Yaml.field "processors" decodeProcessors)
-                (Yaml.field "connections" decodeConnections)
-        )
+    Yaml.map4 (\procs conns opts _ -> makeGraph (attachOptions procs opts) conns)
+        (Yaml.at [ "graph", "processors" ] decodeProcessors)
+        (Yaml.at [ "graph", "connections" ] decodeConnections)
+        (Yaml.field "options" decodeOptions)
         (Yaml.at [ "falcon", "version" ] Yaml.float)
 
 
@@ -314,19 +313,109 @@ decodeConnections =
 decodeProcessors : Yaml.Decoder (List FalconProcessor)
 decodeProcessors =
     let
-        createProcessor : ( String, String ) -> List FalconProcessor
-        createProcessor ( name, class ) =
-            parseProcessor name
-                |> List.map (\n -> FalconProcessor n class [])
+        createProcessor : ( String, ( String, Maybe (Dict.Dict String Yaml.Value) ) ) -> List FalconProcessor
+        createProcessor ( name, ( class, options ) ) =
+            String.trim name
+                |> parseProcessor
+                |> List.map (\n -> FalconProcessor n class [] (Maybe.withDefault Dict.empty options))
     in
     Yaml.dict
-        (Yaml.field "class" Yaml.string)
+        (Yaml.map2 Tuple.pair
+            (Yaml.field "class" Yaml.string)
+            (Yaml.maybe (Yaml.field "options" (Yaml.dict Yaml.value)))
+        )
         |> Yaml.andThen
             (Yaml.succeed
                 << ListE.andThen identity
                 << List.map createProcessor
                 << Dict.toList
             )
+
+
+decodeOptions : Yaml.Decoder (Dict.Dict String (Dict.Dict String Yaml.Value))
+decodeOptions =
+    Yaml.maybe (Yaml.dict <| Yaml.field "options" (Yaml.dict Yaml.value))
+        |> Yaml.andThen (\a -> Yaml.succeed (Maybe.withDefault Dict.empty a))
+
+
+attachOptions : List FalconProcessor -> Dict.Dict String (Dict.Dict String Yaml.Value) -> List FalconProcessor
+attachOptions procs opts =
+    let
+        attachOptionsImpl : FalconProcessor -> FalconProcessor
+        attachOptionsImpl proc =
+            FalconProcessor
+                proc.name
+                proc.class
+                proc.ports
+                (Dict.union
+                    proc.options
+                    (Maybe.withDefault Dict.empty (Dict.get proc.name opts))
+                )
+    in
+    List.map attachOptionsImpl procs
+
+
+encodeFalconGraph : FalconGraph -> Encode.Encoder
+encodeFalconGraph graph =
+    Encode.record
+        [ ( "falcon", Encode.record [ ( "version", Encode.float 1.0 ) ] )
+        , ( "graph"
+          , Encode.record
+                [ ( "processors"
+                  , encodeProcessors <|
+                        List.map (.value << .label) <|
+                            Graph.nodes graph.graph
+                  )
+                , ( "connections"
+                  , encodeConnections (List.map .label (Graph.edges graph.graph))
+                  )
+                ]
+          )
+        , ( "options"
+          , encodeOptions <|
+                Dict.fromList <|
+                    List.map (\node -> ( node.label.value.name, node.label.value.options )) <|
+                        Graph.nodes graph.graph
+          )
+        ]
+
+
+encodeProcessors : List FalconProcessor -> Encode.Encoder
+encodeProcessors processors =
+    let
+        encodeProcessor : FalconProcessor -> Encode.Encoder
+        encodeProcessor proc =
+            Encode.record
+                [ ( "class", Encode.string proc.class )
+                ]
+    in
+    List.map (\proc -> ( proc.name, proc )) processors
+        |> Dict.fromList
+        |> Encode.dict identity encodeProcessor
+
+
+encodeConnections : List ( FalconConnector, FalconConnector ) -> Encode.Encoder
+encodeConnections =
+    let
+        encodeConnection : ( FalconConnector, FalconConnector ) -> Encode.Encoder
+        encodeConnection ( from, to ) =
+            Encode.string
+                (saveConnector from ++ "=" ++ saveConnector to)
+    in
+    Encode.list encodeConnection
+
+
+encodeOptions : Dict.Dict String (Dict.Dict String Yaml.Value) -> Encode.Encoder
+encodeOptions opts =
+    let
+        encodeOptionDict : Dict.Dict String Yaml.Value -> Encode.Encoder
+        encodeOptionDict options =
+            Encode.record
+                [ ( "options", Encode.dict identity Encode.value options )
+                ]
+    in
+    Dict.filter (\_ v -> Dict.size v > 0) opts
+        |> Encode.dict identity encodeOptionDict
 
 
 drawLinkElement : GraphImpl -> Edge ( FalconConnector, FalconConnector ) -> Svg msg

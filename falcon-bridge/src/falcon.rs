@@ -4,14 +4,14 @@ use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
 
-use log::{debug, error};
+use log::{debug, error, info};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use crate::model::{downsample, FalconEvents, FalconLog, FalconSignal, ProxyMessage};
 
-const REQ_POLL_TIMEOUT: i64 = 1000; // ms
+const REQ_POLL_TIMEOUT: i64 = -1; // wait forever
 const SUB_POLL_TIMEOUT: i64 = 150; // ms
 const SLEEP_TIMEOUT: u64 = 150; // ms
 
@@ -146,7 +146,7 @@ pub fn requests(
             }
 
             None => {
-                error!(r#"Failed to receive a message, quitting"#);
+                info!(r#"Failed to receive a message, quitting"#);
                 rx.close();
                 break;
             }
@@ -225,7 +225,7 @@ pub fn subscribe(client: Arc<RwLock<FalconClient>>, tx: mpsc::Sender<ProxyMessag
                                 .collect();
                             debug!("Received {} events.", events.len());
                             let res = tx.blocking_send(ProxyMessage::Events(FalconEvents {
-                                target: String::from(""),
+                                target: String::from("main"),
                                 events: downsample(10, events),
                             }));
 

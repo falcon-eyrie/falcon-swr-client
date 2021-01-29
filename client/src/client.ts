@@ -25,18 +25,27 @@ export type FalconEvents = {
 export type FalconResponse = Array<Array<string>>;
 
 export type FalconMessageLog = {
-    type: 'Log';
+    type: 'log';
     message: FalconLog;
 };
 
 export type FalconMessageEvents = {
-    type: 'Events';
+    type: 'events';
     message: FalconEvents;
 };
 
 export type FalconMessageResponse = {
-    type: 'Response';
+    type: 'response';
     message: FalconResponse;
+};
+
+export type FalconMessagePong = {
+    type: 'pong';
+};
+
+export type FalconMessageAck = {
+    type: 'ack';
+    message: string;
 };
 
 export type FalconMessageStatus = {
@@ -46,12 +55,15 @@ export type FalconMessageStatus = {
     message: string;
 };
 
-// WARNING: These must be kept manually consistent!
-const _ALL_MESSAGE_TYPES: string[] = ['Log', 'Events', 'Response', 'Status'];
-const ALL_MESSAGE_TYPES = ['Log', 'Events', 'Response', 'Status'] as const;
-export type FalconMessageType = typeof ALL_MESSAGE_TYPES[number];
+export type FalconMessageType = 'log' | 'events' | 'response' | 'pong' | 'ack' | 'Status';
 
-export type FalconMessage = FalconMessageLog | FalconMessageEvents | FalconMessageResponse | FalconMessageStatus;
+export type FalconMessage =
+    | FalconMessageLog
+    | FalconMessageEvents
+    | FalconMessageResponse
+    | FalconMessagePong
+    | FalconMessageAck
+    | FalconMessageStatus;
 
 export type MessageHandler = (message: FalconMessage) => void;
 
@@ -86,13 +98,8 @@ const heartbeat = (connection: ClientConnection): void => {
 };
 
 const ping = (connection: ClientConnection) => {
-    const pingMessage = {
-        category: 'Ping',
-        args: [],
-    };
-
     if (connection.socket.readyState === connection.socket.OPEN) {
-        connection.socket.send(JSON.stringify(pingMessage));
+        connection.socket.send(JSON.stringify({ category: 'ping' }));
         heartbeat(connection);
     }
 };
@@ -130,53 +137,55 @@ export const connectToBridge = (
     });
 
     connection.socket.addEventListener('message', (event: WebSocketEventMap['message']) => {
-        if (event.data === 'pong') {
+        const data = JSON.parse(event.data);
+        const message: FalconMessage | string = messageDecoder(data);
+        console.log('Message:', JSON.stringify(message), data);
+        if (typeof message === 'string') {
+            onerror(message, true);
+        } else if (message.type === 'pong') {
             clearTimeout(connection.pingTimeout);
             onmessage(statusMessage('Bridge', true, ''));
         } else {
-            const data = JSON.parse(event.data);
-            const message: FalconMessage | string = messageDecoder(data);
-            console.log('Message:', JSON.stringify(message), data);
-            if (typeof message === 'string') {
-                onerror(message, true);
-            } else {
-                onmessage(message);
-            }
+            onmessage(message);
         }
     });
 
     return connection;
 };
 
+// TODO: actual typing on `data`
+const isFalconMessage = (data: unknown): data is { category: FalconMessageType; data?: any } => {
+    return (data as { category: FalconMessageType; data?: any }).category !== undefined;
+};
+
+// TODO: This translation (category -> type, ...) is no longer necessary
+// TODO: Use an `Either`/`Result` type here
 const messageDecoder = (data: unknown): FalconMessage | string => {
-    if (data !== null && data !== undefined) {
-        const keys = Object.keys(data as Record<string, unknown>);
-        if (keys.length === 1 && _ALL_MESSAGE_TYPES.includes(keys[0])) {
-            switch (keys[0]) {
-                case 'Log':
-                    return {
-                        type: 'Log',
-                        message: (data as any).Log as FalconLog,
-                    };
-                case 'Events':
-                    return {
-                        type: 'Events',
-                        message: (data as any).Events as FalconEvents,
-                    };
-                case 'Response':
-                    return {
-                        type: 'Response',
-                        message: (data as any).Response as FalconResponse,
-                    };
-            }
+    if (isFalconMessage(data)) {
+        switch (data.category) {
+            case 'log': /* falls through */
+            case 'events': /* falls through */
+            case 'response': /* falls through */
+            case 'ack':
+                return {
+                    type: data.category,
+                    message: data.data,
+                };
+            case 'pong':
+                return {
+                    type: data.category,
+                };
+            default:
+                return `Cannot decode message: no category ${data.category}`;
         }
     }
 
-    return 'Cannot decode message';
+    return 'Cannot decode message: key category does not exist';
 };
 
 export const sendMessage = (client: ClientConnection, message: string[]): void => {
     if (client.socket.readyState === WebSocket.OPEN) {
+        console.log(`Sending message to bridge: ${JSON.stringify(message)}`);
         client.socket.send(JSON.stringify(message));
     } else {
         console.error('Dropping a message:', message);

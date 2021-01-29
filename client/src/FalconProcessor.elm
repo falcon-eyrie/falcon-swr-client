@@ -25,6 +25,7 @@ in Falcon graphs including the connections section.
 
 -}
 
+import Dict exposing (Dict)
 import List.Extra as ListE
 import Parser
     exposing
@@ -47,6 +48,7 @@ import Parser
         , symbol
         )
 import Set
+import Yaml.Decode exposing (Value)
 
 
 {-| A node in a Falcon processing graph.
@@ -55,6 +57,7 @@ type alias FalconProcessor =
     { name : String -- unique name of a processor
     , class : String -- class name of a processor
     , ports : List FalconPort -- edges connect to these
+    , options : Dict String Value -- options attached to each processor
     }
 
 

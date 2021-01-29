@@ -1,10 +1,12 @@
 module TestGraphDecoding exposing (suite)
 
+import Dict
 import Expect
 import FalconGraph exposing (FalconGraph, loadGraph)
 import FalconProcessor exposing (FalconProcessor, saveConnector)
 import Graph
-import Test exposing (Test, describe, test)
+import Test exposing (Test, describe, only, test)
+import Yaml.Decode exposing (Value, fromString, value)
 
 
 simpleGraph : String
@@ -20,6 +22,10 @@ graph:
       class: ZMQSerializer
   connections:
     - source.hp=sink.data
+options:
+  source:
+    options:
+     some option: 4
 """
 
 
@@ -41,6 +47,7 @@ graph:
     - source.cx=ripple_filter2.data
     - ripple_filter1.data=HIPPOCAMPUS_detector.data.0
     - ripple_filter2.data=HIPPOCAMPUS_detector.data.1
+options:
 """
 
 
@@ -58,6 +65,97 @@ graph:
 
   connections:
     - upstream(1-2).out=p:in(1-2).f:downstream
+options:
+"""
+
+
+fullGraphText : String
+fullGraphText =
+    """
+falcon:
+  version: 1.0
+graph:
+   processors:
+        source:
+            class: NlxReader
+            advanced:
+                threadpriority: 100
+                threadcore: 0
+        ripple_filter (1-2):
+            class: MultiChannelFilter
+            options:
+               filter:
+                  file: iir_ripple_low_delay/matlab_design/iir_ripple_low_delay.filter
+        HIPPOCAMPUS_detector:
+            class: RippleDetector
+        CORTEX_detector :
+            class: RippleDetector
+        eventfilter:
+            class: EventFilter
+        networksink:
+            class: ZMQSerializer
+        eventsink:
+            class: EventLogger
+        datasink_ev:
+            class: FileSerializer
+        datasink_ripplestats:
+            class: FileSerializer
+        stimulation_trigger:
+            class: EventDelayed
+
+
+   connections:
+        - source.hp=ripple_filter1.data
+        - source.cx=ripple_filter2.data
+        - ripple_filter1.data=HIPPOCAMPUS_detector.data
+        - ripple_filter2.data=CORTEX_detector.data
+        - HIPPOCAMPUS_detector.events=eventfilter.events
+        - CORTEX_detector.events=eventfilter.blocking_events
+        - HIPPOCAMPUS_detector.statistics=networksink.data
+        - eventfilter.events=eventsink.events
+        - eventfilter.events=datasink_ev.data
+        - eventfilter.events=stimulation_trigger.events
+        - HIPPOCAMPUS_detector.statistics=datasink_ripplestats.data
+
+options:
+    source:
+       options:
+          channelmap:
+           hp: [13,20]
+           cx: [9]
+    HIPPOCAMPUS_detector:
+        options:
+            threshold dev: 14
+            smooth time: 7 # in seconds
+            detection lockout time: 50 #ms
+            stream events: true
+            stream statistics: true
+            statistics buffer size: 1.0 # sec
+            statistics downsample factor: 4
+            use power: true
+    CORTEX_detector :
+        options:
+            threshold dev: 12
+            smooth time: 8 # in seconds
+            detection lockout time: 40 #ms
+            stream events: true
+            stream statistics: false
+            statistics buffer size: 1.0 # sec
+            statistics downsample factor: 4
+            use power: true
+    eventfilter:
+        options:
+            target event: ripple
+            block duration: 40
+            sync time: 1.5
+            block wait time: 4 # below 3.5, asynch can occur
+            detection criterion: "any" # 'any', 'all' or number
+            discard warnings: false
+    stimulation_trigger:
+        options:
+            delayed mode: false
+            lockout period: 250
+
 """
 
 
@@ -75,6 +173,10 @@ suite =
         miso : Maybe FalconGraph
         miso =
             loadGraph misoFragment |> Result.toMaybe
+
+        fullGraph : Maybe FalconGraph
+        fullGraph =
+            loadGraph fullGraphText |> Result.toMaybe
     in
     describe "decoding graphs"
         [ test "simple size" <|
@@ -102,7 +204,7 @@ suite =
 
                     expected : FalconProcessor
                     expected =
-                        FalconProcessor "sink" "ZMQSerializer" []
+                        FalconProcessor "sink" "ZMQSerializer" [] Dict.empty
                 in
                 Expect.equal (Just expected) result
         , test "simple: check second node" <|
@@ -113,11 +215,16 @@ suite =
                         Maybe.map (.value << .label << .node) <|
                             Maybe.andThen (Graph.get 1 << .graph) simple
 
-                    expected : FalconProcessor
+                    expected : Maybe FalconProcessor
                     expected =
-                        FalconProcessor "source" "NlxReader" []
+                        fromString value "4"
+                            |> Result.toMaybe
+                            |> Maybe.map
+                                (\value4 ->
+                                    FalconProcessor "source" "NlxReader" [] (Dict.fromList [ ( "some option", value4 ) ])
+                                )
                 in
-                Expect.equal (Just expected) result
+                Expect.equal expected result
         , test "miso: check multi-in" <|
             \_ ->
                 let
@@ -172,4 +279,9 @@ suite =
                         ]
                 in
                 Expect.equal result expected
+        , test "fullGraph: size" <|
+            \_ ->
+                Expect.equal 11 <|
+                    Maybe.withDefault 0 <|
+                        Maybe.map (Graph.size << .graph) fullGraph
         ]

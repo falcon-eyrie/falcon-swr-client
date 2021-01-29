@@ -28,7 +28,7 @@ class EventPlot extends HTMLElement {
         if (this.events.length + toadd.length > MAX_DISPLAYED_EVENTS) {
             this.events = this.events.slice(MAX_DISPLAYED_EVENTS - toadd.length).concat(toadd);
         } else {
-            this.events.concat(toadd);
+            this.events = this.events.concat(toadd);
         }
 
         if (this.chart) {
@@ -69,7 +69,9 @@ class EventPlot extends HTMLElement {
                 },
             });
 
+            this.name = this.getAttribute('name') || '';
             chartdata[this.name] = this.pushData.bind(this);
+            console.log(`Registered plot: ${this.name}`);
         }
     }
 
@@ -101,7 +103,7 @@ class EventPlot extends HTMLElement {
 
     attributeChangedCallback(attr: string, oldVal: string, newVal: string) {
         if (attr === 'name') {
-            if (Object.keys(chartdata).includes(oldVal)) {
+            if (oldVal in chartdata) {
                 chartdata[newVal] = chartdata[oldVal];
                 delete chartdata[oldVal];
             }

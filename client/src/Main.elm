@@ -41,6 +41,7 @@ type LogEntry
 type FalconMessage
     = Log LogEntry
     | Response ( List String, List String )
+    | Ack String
     | StatusMessage Status.Actor Bool String
 
 
@@ -72,6 +73,10 @@ type Msg
     | GraphControl FG.GraphMsg
     | ChangeServerInput String
     | Connect
+    | Disconnect
+    | SelectResource String
+    | StartGraph
+    | StopGraph
 
 
 init : () -> ( Model, Cmd Msg )
@@ -80,7 +85,7 @@ init _ =
       , falcon = NotConnected ""
       , graph = Nothing
       , log = []
-      , resources = [ "resource://test.yml" ]
+      , resources = []
       }
     , Cmd.none
     )
@@ -100,25 +105,10 @@ update msg model =
             )
 
         YamlLoaded content ->
-            case FG.loadGraph content of
-                Ok data ->
-                    ( { model
-                        | graph = Just data
-                        , status = Status.resetError model.status
-                      }
-                    , Cmd.none
-                    )
-
-                Err err ->
-                    ( { model
-                        | status =
-                            Status.setError model.status err
-                      }
-                    , Cmd.none
-                    )
+            ( model, FC.build content )
 
         Recv data ->
-            ( nativeReceive model data, Cmd.none )
+            nativeReceive model data
 
         GraphControl graphMsg ->
             ( { model | graph = Maybe.map (FG.update graphMsg) model.graph }
@@ -133,12 +123,62 @@ update msg model =
             , FC.connect (address model.falcon)
             )
 
+        Disconnect ->
+            ( { model | falcon = disconnect model.falcon }
+            , FC.disconnect
+            )
+
+        SelectResource res ->
+            ( model, FC.getGraph res )
+
+        StartGraph ->
+            ( model, FC.start )
+
+        StopGraph ->
+            ( model, FC.stop )
+
+
+guiLoadGraph : Model -> String -> Model
+guiLoadGraph model graphText =
+    case FG.loadGraph graphText of
+        Ok data ->
+            { model
+                | graph = Just data
+                , status = Status.resetError model.status
+            }
+
+        Err err ->
+            { model
+                | status =
+                    Status.setError model.status err
+            }
+
+
+disconnect : Connection -> Connection
+disconnect c =
+    case c of
+        Connected addr ->
+            NotConnected addr
+
+        _ ->
+            c
+
 
 connecting : Connection -> Connection
 connecting c =
     case c of
         NotConnected addr ->
             Connecting addr
+
+        _ ->
+            c
+
+
+connected : Connection -> Connection
+connected c =
+    case c of
+        Connecting addr ->
+            Connected addr
 
         _ ->
             c
@@ -157,24 +197,41 @@ address c =
             addr
 
 
-nativeReceive : Model -> Json.Value -> Model
+nativeReceive : Model -> Json.Value -> ( Model, Cmd Msg )
 nativeReceive model data =
     case Json.decodeValue decodeMessage data of
         Ok (Log log) ->
-            { model | log = log :: model.log }
+            ( { model | log = log :: model.log }, Cmd.none )
 
         Ok (Response response) ->
-            fromResponse model response
+            ( fromResponse model response, Cmd.none )
 
-        Ok (StatusMessage actor connected message) ->
-            { model
-                | status = Status.update model.status actor connected message
-            }
+        Ok (Ack "connected") ->
+            ( { model | status = Status.update model.status Status.Falcon True "", falcon = connected model.falcon }
+            , FC.resources
+            )
+
+        Ok (Ack "disconnected") ->
+            ( { model | status = Status.update model.status Status.Falcon False "" }
+            , Cmd.none
+            )
+
+        Ok (Ack _) ->
+            ( model, Cmd.none )
+
+        Ok (StatusMessage actor isConnected message) ->
+            ( { model
+                | status = Status.update model.status actor isConnected message
+              }
+            , Cmd.none
+            )
 
         Err err ->
-            { model
+            ( { model
                 | status = Status.setError model.status <| Json.errorToString err
-            }
+              }
+            , Cmd.none
+            )
 
 
 fromResponse : Model -> ( List String, List String ) -> Model
@@ -183,8 +240,30 @@ fromResponse model response =
         ( [ "graph", "state" ], [ status ] ) ->
             { model | status = Status.update model.status Status.Falcon True status }
 
+        ( [ "graph", "build", graph ], [ status ] ) ->
+            case status of
+                "OK" ->
+                    guiLoadGraph model graph
+
+                _ ->
+                    { model | status = Status.update model.status Status.Falcon True status }
+
         ( [ "resources", "list" ], resources ) ->
-            { model | resources = resources }
+            { model
+                | resources =
+                    List.map
+                        (\r ->
+                            if String.endsWith "\n" r then
+                                String.dropRight 1 r
+
+                            else
+                                r
+                        )
+                        resources
+            }
+
+        ( [ "resources", "graphs", _ ], [ graph ] ) ->
+            guiLoadGraph model graph
 
         _ ->
             model
@@ -272,28 +351,45 @@ connectionStatus model =
         addressInput c =
             case c of
                 NotConnected a ->
-                    Input.text
-                        []
-                        { label = label
-                        , onChange = ChangeServerInput
-                        , placeholder = Nothing
-                        , text = a
-                        }
+                    row
+                        [ spacing 20
+                        , width fill
+                        ]
+                        [ Input.text
+                            []
+                            { label = label
+                            , onChange = ChangeServerInput
+                            , placeholder = Nothing
+                            , text = a
+                            }
+                        , Input.button
+                            [ Font.color (rgb255 0 255 0) ]
+                            { onPress = Just Connect
+                            , label = text "🔗"
+                            }
+                        ]
 
                 Connecting a ->
-                    text ("Connecting to... (" ++ a ++ ")")
+                    el
+                        [ Font.color (rgb255 255 255 255) ]
+                        (text ("Connecting to... (" ++ a ++ ")"))
 
                 Connected a ->
-                    text ("Connected to " ++ a)
+                    row
+                        [ Font.color (rgb255 255 255 255)
+                        , spacing 20
+                        ]
+                        [ text ("Connected to " ++ a)
+                        , Input.button
+                            [ Font.color (rgb255 255 0 0) ]
+                            { onPress = Just Disconnect
+                            , label = text "×"
+                            }
+                        ]
     in
     row
         [ spacing 20 ]
         [ addressInput model.falcon
-        , Input.button
-            [ Font.color (rgb255 255 255 255) ]
-            { onPress = Just Connect
-            , label = text "🔗"
-            }
         , column
             []
             [ el [ bridgeColour ] (text "Bridge")
@@ -312,7 +408,7 @@ mainApp model =
         , padding 10
         , spacing 20
         ]
-        [ displayYAML model
+        [ displayResource model
         , mainPlot
         , logArea Time.utc model.log
         ]
@@ -396,8 +492,17 @@ logEntryToString timeZone entry =
             message "FATAL" msg
 
 
-displayYAML : Model -> Element Msg
-displayYAML model =
+displayResource : Model -> Element Msg
+displayResource model =
+    let
+        clickableResource : String -> Element Msg
+        clickableResource res =
+            Input.button
+                []
+                { onPress = Just (SelectResource res)
+                , label = text res
+                }
+    in
     el
         [ width <| fill
         , height fill
@@ -412,7 +517,7 @@ displayYAML model =
                     [ height fill
                     , width fill
                     ]
-                    (List.map text model.resources
+                    (List.map clickableResource model.resources
                         ++ [ fileSelect ]
                     )
 
@@ -438,17 +543,12 @@ graphControlToolbar =
         [ Input.button
             []
             { label = text "⏹"
-            , onPress = Nothing -- Just (Control FalconStop)
+            , onPress = Just StopGraph
             }
         , Input.button
             []
             { label = text "▶"
-            , onPress = Nothing -- Just (Control FalconStart)
-            }
-        , Input.button
-            []
-            { label = text "✓"
-            , onPress = Nothing
+            , onPress = Just StartGraph
             }
         ]
 
@@ -495,11 +595,14 @@ decodeMessage =
         pickDecoder : String -> Json.Decoder FalconMessage
         pickDecoder msgType =
             case msgType of
-                "Log" ->
+                "log" ->
                     Json.field "message" decodeLogMessage
 
-                "Response" ->
-                    decodeResponseMessage
+                "response" ->
+                    Json.field "message" decodeResponseMessage
+
+                "ack" ->
+                    Json.map Ack (Json.field "message" Json.string)
 
                 "Status" ->
                     decodeStatusMessage
@@ -567,17 +670,6 @@ decodeLogMessage =
 
 
 -- {"Events":[{"timestamp":6944031,"signal":0.3784312381322367,"threshold":4.352259167358142},...
--- decodeEventsMessage : Json.Decoder FalconMessage
--- decodeEventsMessage =
---     Json.field "Events" <|
---         Json.map Event
---             (Json.array
---                 (Json.map3 RippleEvent
---                     (Json.field "timestamp" Json.int)
---                     (Json.field "signal" Json.float)
---                     (Json.field "threshold" Json.float)
---                 )
---             )
 
 
 decodeStatusMessage : Json.Decoder FalconMessage
@@ -605,9 +697,7 @@ decodeStatusMessage =
 
 
 
--- SUBSCRIPTIONS AND PORTS
--- port sendMessage : Json.Encode.Value -> Cmd msg
--- port messageReceiver : (Json.Value -> msg) -> Sub msg
+-- SUBSCRIPTIONS
 
 
 subscriptions : Model -> Sub Msg
@@ -632,26 +722,6 @@ subscriptions model =
 
 
 
--- INTEROP UTILITIES
--- checkServerStatus : Cmd msg
--- checkServerStatus =
---     sendMessage
---         (Json.Encode.list identity
---             [ Json.Encode.string "graph"
---             , Json.Encode.string "state"
---             ]
---         )
--- controlServer : FalconControl -> Cmd msg
--- controlServer command =
---     let
---         action =
---             case command of
---                 FalconStart ->
---                     Json.Encode.string "start"
---                 FalconStop ->
---                     Json.Encode.string "stop"
---     in
---     sendMessage (Json.Encode.list identity [ Json.Encode.string "graph", action ])
 -- MAIN PROGRAM
 
 
