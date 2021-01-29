@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::model::{downsample, FalconEvents, FalconLog, FalconSignal, ProxyMessage};
 
-const REQ_POLL_TIMEOUT: i64 = 1000; // ms
+const REQ_POLL_TIMEOUT: i64 = -1; // wait forever
 const SUB_POLL_TIMEOUT: i64 = 150; // ms
 const SLEEP_TIMEOUT: u64 = 150; // ms
 
@@ -225,7 +225,7 @@ pub fn subscribe(client: Arc<RwLock<FalconClient>>, tx: mpsc::Sender<ProxyMessag
                                 .collect();
                             debug!("Received {} events.", events.len());
                             let res = tx.blocking_send(ProxyMessage::Events(FalconEvents {
-                                target: String::from(""),
+                                target: String::from("main"),
                                 events: downsample(10, events),
                             }));
 

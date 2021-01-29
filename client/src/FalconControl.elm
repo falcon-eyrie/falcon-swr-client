@@ -70,10 +70,10 @@ message m =
         ]
 
 
-build : FalconGraph -> Cmd msg
+build : String -> Cmd msg
 build graph =
     sendMessage <|
-        message (Request [ "graph", "build", saveGraph graph ])
+        message (Request [ "graph", "build", graph ])
 
 
 connect : String -> Cmd msg

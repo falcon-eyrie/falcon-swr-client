@@ -315,7 +315,8 @@ decodeProcessors =
     let
         createProcessor : ( String, ( String, Maybe (Dict.Dict String Yaml.Value) ) ) -> List FalconProcessor
         createProcessor ( name, ( class, options ) ) =
-            parseProcessor name
+            String.trim name
+                |> parseProcessor
                 |> List.map (\n -> FalconProcessor n class [] (Maybe.withDefault Dict.empty options))
     in
     Yaml.dict

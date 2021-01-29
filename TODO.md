@@ -20,7 +20,13 @@
 * Query the server for available graph resources ("resource list" command) [DONE]
 * Send a graph to the server ("graph build" command) [DONE]
 * Track the state of the server (maybe an FSA?)
-* Get serve-side graph definition ("graph yaml" command)
+* Get Falcon server-side graph definition ("graph yaml" command) [DONE]
 * Get node parameter details (don't know the command)
 * User interaction flow for loading a graph: display server-side resources -> display client side file picker [DONE]
 * Load selected graph into server -> request processed graph -> parse YAML client side -> request node parameters from server -> display graph
+
+## MEETING
+* Debug graph sent to Falcon [DONE]
+* Run test setup with generated ripple events [got new files]
+* Find out how to get and set options []
+* Check that you're getting logging and event data [DONE]

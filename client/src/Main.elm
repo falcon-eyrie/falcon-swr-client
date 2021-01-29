@@ -75,7 +75,6 @@ type Msg
     | Connect
     | Disconnect
     | SelectResource String
-    | BuildGraph
     | StartGraph
     | StopGraph
 
@@ -106,7 +105,7 @@ update msg model =
             )
 
         YamlLoaded content ->
-            ( guiLoadGraph model content, Cmd.none )
+            ( model, FC.build content )
 
         Recv data ->
             nativeReceive model data
@@ -131,9 +130,6 @@ update msg model =
 
         SelectResource res ->
             ( model, FC.getGraph res )
-
-        BuildGraph ->
-            ( model, Maybe.withDefault Cmd.none <| Maybe.map FC.build model.graph )
 
         StartGraph ->
             ( model, FC.start )
@@ -243,6 +239,14 @@ fromResponse model response =
     case response of
         ( [ "graph", "state" ], [ status ] ) ->
             { model | status = Status.update model.status Status.Falcon True status }
+
+        ( [ "graph", "build", graph ], [ status ] ) ->
+            case status of
+                "OK" ->
+                    guiLoadGraph model graph
+
+                _ ->
+                    { model | status = Status.update model.status Status.Falcon True status }
 
         ( [ "resources", "list" ], resources ) ->
             { model
@@ -545,11 +549,6 @@ graphControlToolbar =
             []
             { label = text "▶"
             , onPress = Just StartGraph
-            }
-        , Input.button
-            []
-            { label = text "⭱"
-            , onPress = Just BuildGraph
             }
         ]
 

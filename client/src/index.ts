@@ -23,7 +23,7 @@ const messages: Client.MessageHandler = (message: Client.FalconMessage): void =>
             break;
 
         case 'events':
-            if (chartdata[message.message.target] !== undefined) {
+            if (message.message.target in chartdata) {
                 chartdata[message.message.target](message.message.events);
             } else {
                 console.log(`[ERROR] unknown message target: ${message.message.target}`);
