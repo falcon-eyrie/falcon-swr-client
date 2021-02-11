@@ -27,19 +27,29 @@ import Html.Attributes
 import Html.Events.Extra.Mouse as Mouse
 import List.Extra as ListE
 import Monocle.Lens as Lens exposing (Lens)
-import TypedSvg exposing (g, line, rect, svg, text_, title)
+import Path.LowLevel as SvgPath
+import TypedSvg exposing (defs, g, line, marker, path, rect, svg, text_, title)
 import TypedSvg.Attributes
     exposing
         ( class
+        , d
         , dy
         , fontSize
+        , id
+        , markerEnd
+        , markerUnits
+        , orient
+        , refX
+        , refY
         , stroke
         , textAnchor
         , transform
         )
 import TypedSvg.Attributes.InPx
     exposing
-        ( strokeWidth
+        ( markerHeight
+        , markerWidth
+        , strokeWidth
         , x1
         , x2
         , y1
@@ -50,6 +60,7 @@ import TypedSvg.Types
     exposing
         ( AnchorAlignment(..)
         , Length(..)
+        , MarkerCoordinateSystem(..)
         , Paint(..)
         , Transform(..)
         , em
@@ -59,7 +70,14 @@ import Yaml.Encode as Encode
 
 
 type alias Entity =
-    Force.Entity Int { value : FalconProcessor }
+    Force.Entity
+        Int
+        { value :
+            { processor : FalconProcessor
+            , width : Float
+            , height : Float
+            }
+        }
 
 
 type alias GraphImpl =
@@ -92,6 +110,16 @@ type GraphMsg
     | DragEnd Coordinate
 
 
+nodeWidth : Float
+nodeWidth =
+    120
+
+
+nodeHeight : Float
+nodeHeight =
+    18
+
+
 loadGraph : String -> Result String FalconGraph
 loadGraph yaml =
     let
@@ -120,13 +148,43 @@ drawGraph graph =
         nodes : List (Node Entity)
         nodes =
             Graph.nodes graph.graph
+
+        arrowHead : List SvgPath.SubPath
+        arrowHead =
+            [ { moveto = SvgPath.MoveTo SvgPath.Relative ( 0, 0 )
+              , drawtos =
+                    [ SvgPath.LineTo SvgPath.Relative [ ( 0, 4 ), ( 4, -2 ) ]
+                    , SvgPath.ClosePath
+                    ]
+              }
+            ]
+
+        defineArrow : Svg msg
+        defineArrow =
+            defs []
+                [ marker
+                    [ id "arrow"
+                    , markerWidth 10
+                    , markerHeight 10
+                    , refX "3"
+                    , refY "2"
+                    , orient "auto"
+                    ]
+                    [ path
+                        [ d (SvgPath.toString arrowHead)
+                        , TypedSvg.Attributes.fill <| Paint Color.blue
+                        ]
+                        []
+                    ]
+                ]
     in
     svg
         [ Html.Attributes.style "display" "block"
         , Html.Attributes.style "height" "100%"
         , Html.Attributes.style "width" "100%"
         ]
-        [ g [ class [ "links" ] ] <|
+        [ defineArrow
+        , g [ class [ "links" ] ] <|
             List.map (drawLinkElement graph.graph) <|
                 Graph.edges graph.graph
         , g [ class [ "nodes" ] ] <|
@@ -253,11 +311,19 @@ makeGraph processors connectors =
         forces =
             [ Force.customLinks 1 links
             , Force.manyBodyStrength -120 <| List.range 0 (List.length processors)
-            , Force.center 250 400
+            , Force.center 250 400 -- TODO: These should be dynamic on the window size
             ]
     in
     Graph.fromNodesAndEdges
-        (List.indexedMap Force.entity processors
+        (processors
+            |> List.map
+                (\processor ->
+                    { processor = processor
+                    , width = nodeWidth
+                    , height = nodeHeight
+                    }
+                )
+            |> List.indexedMap Force.entity
             |> Force.computeSimulation (Force.simulation forces)
             |> List.map (\node -> Node node.id node)
         )
@@ -363,7 +429,7 @@ encodeFalconGraph graph =
           , Encode.record
                 [ ( "processors"
                   , encodeProcessors <|
-                        List.map (.value << .label) <|
+                        List.map (.processor << .value << .label) <|
                             Graph.nodes graph.graph
                   )
                 , ( "connections"
@@ -374,7 +440,13 @@ encodeFalconGraph graph =
         , ( "options"
           , encodeOptions <|
                 Dict.fromList <|
-                    List.map (\node -> ( node.label.value.name, node.label.value.options )) <|
+                    List.map
+                        (\node ->
+                            ( node.label.value.processor.name
+                            , node.label.value.processor.options
+                            )
+                        )
+                    <|
                         Graph.nodes graph.graph
           )
         ]
@@ -433,17 +505,72 @@ drawLinkElement graph edge =
 
         target : Coordinate
         target =
-            Graph.get edge.to graph
-                |> Maybe.map (coordinate << .label << .node)
-                |> Maybe.withDefault (Coordinate 0.0 0.0)
+            let
+                tgtNode : Maybe Entity
+                tgtNode =
+                    Graph.get edge.to graph
+                        |> Maybe.map (.label << .node)
+
+                target_ =
+                    Maybe.map coordinate tgtNode
+                        |> Maybe.withDefault (Coordinate 0.0 0.0)
+
+                nodeDimensions : ( Float, Float )
+                nodeDimensions =
+                    Maybe.map (\node -> ( node.value.height / 2, node.value.width / 2 )) tgtNode
+                        |> Maybe.withDefault ( 0, 0 )
+            in
+            case
+                ( abs (target_.y - source.y) < abs (target_.x - source.x)
+                , source.y > target_.y
+                )
+            of
+                ( False, True ) ->
+                    Coordinate
+                        target_.x
+                        (target_.y + Tuple.first nodeDimensions)
+
+                ( False, False ) ->
+                    Coordinate
+                        target_.x
+                        (target_.y - Tuple.first nodeDimensions)
+
+                ( True, False ) ->
+                    Coordinate
+                        (if target_.x > source.x then
+                            target_.x - Tuple.second nodeDimensions
+
+                         else
+                            target_.x + Tuple.second nodeDimensions
+                        )
+                        (target_.y - Tuple.first nodeDimensions)
+
+                ( True, True ) ->
+                    Coordinate
+                        (if target_.x > source.x then
+                            target_.x - Tuple.second nodeDimensions
+
+                         else
+                            target_.x + Tuple.second nodeDimensions
+                        )
+                        (target_.y + Tuple.first nodeDimensions)
+
+        dx : Float
+        dx =
+            target.x - source.x
+
+        dy : Float
+        dy =
+            target.y - source.y
     in
     line
-        [ strokeWidth 1
+        [ strokeWidth 3
         , stroke <| Paint Color.blue
         , x1 source.x
         , y1 source.y
         , x2 target.x
         , y2 target.y
+        , markerEnd "url(#arrow)"
         ]
         []
 
@@ -451,17 +578,18 @@ drawLinkElement graph edge =
 drawNodeElement : Node Entity -> Svg GraphMsg
 drawNodeElement node =
     rect
-        [ TypedSvg.Attributes.InPx.width 120
-        , TypedSvg.Attributes.InPx.height 18
+        [ TypedSvg.Attributes.InPx.width node.label.value.width
+        , TypedSvg.Attributes.InPx.height node.label.value.height
         , TypedSvg.Attributes.InPx.rx 3
-        , TypedSvg.Attributes.InPx.x (node.label.x - 60)
-        , TypedSvg.Attributes.InPx.y (node.label.y - 9)
-        , TypedSvg.Attributes.fill <| Paint <| Color.red
-        , stroke <| Paint <| Color.red
-        , strokeWidth 7
+        , TypedSvg.Attributes.InPx.x (node.label.x - (node.label.value.width / 2))
+        , TypedSvg.Attributes.InPx.y (node.label.y - (node.label.value.height / 2))
+        , TypedSvg.Attributes.fill <| Paint Color.red
+        , TypedSvg.Attributes.fillOpacity <| TypedSvg.Types.Opacity 0.9
+        , stroke <| Paint <| Color.black
+        , strokeWidth 1
         , Mouse.onDown (always (DragStart node.id))
         ]
-        [ title [] [ Html.text node.label.value.name ]
+        [ title [] [ Html.text node.label.value.processor.name ]
         ]
 
 
@@ -473,4 +601,4 @@ drawLabelElement node =
         , textAnchor AnchorMiddle
         , fontSize (Em 0.5)
         ]
-        [ TypedSvg.Core.text node.label.value.name ]
+        [ TypedSvg.Core.text node.label.value.processor.name ]
