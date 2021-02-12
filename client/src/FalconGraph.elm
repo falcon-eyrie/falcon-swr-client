@@ -59,6 +59,7 @@ import TypedSvg.Core exposing (Svg)
 import TypedSvg.Types
     exposing
         ( AnchorAlignment(..)
+        , FontWeight(..)
         , Length(..)
         , MarkerCoordinateSystem(..)
         , Paint(..)
@@ -117,7 +118,7 @@ nodeWidth =
 
 nodeHeight : Float
 nodeHeight =
-    18
+    40
 
 
 loadGraph : String -> Result String FalconGraph
@@ -189,8 +190,6 @@ drawGraph graph =
                 Graph.edges graph.graph
         , g [ class [ "nodes" ] ] <|
             List.map drawNodeElement nodes
-        , g [ class [ "labels" ] ] <|
-            List.map drawLabelElement nodes
         ]
 
 
@@ -554,14 +553,6 @@ drawLinkElement graph edge =
                             target_.x + Tuple.second nodeDimensions
                         )
                         (target_.y + Tuple.first nodeDimensions)
-
-        dx : Float
-        dx =
-            target.x - source.x
-
-        dy : Float
-        dy =
-            target.y - source.y
     in
     line
         [ strokeWidth 3
@@ -577,28 +568,61 @@ drawLinkElement graph edge =
 
 drawNodeElement : Node Entity -> Svg GraphMsg
 drawNodeElement node =
-    rect
-        [ TypedSvg.Attributes.InPx.width node.label.value.width
-        , TypedSvg.Attributes.InPx.height node.label.value.height
-        , TypedSvg.Attributes.InPx.rx 3
-        , TypedSvg.Attributes.InPx.x (node.label.x - (node.label.value.width / 2))
-        , TypedSvg.Attributes.InPx.y (node.label.y - (node.label.value.height / 2))
-        , TypedSvg.Attributes.fill <| Paint Color.red
-        , TypedSvg.Attributes.fillOpacity <| TypedSvg.Types.Opacity 0.9
-        , stroke <| Paint <| Color.black
-        , strokeWidth 1
-        , Mouse.onDown (always (DragStart node.id))
-        ]
-        [ title [] [ Html.text node.label.value.processor.name ]
-        ]
+    let
+        top : Float
+        top =
+            node.label.y - (node.label.value.height / 2)
 
+        left : Float
+        left =
+            node.label.x - (node.label.value.width / 2)
 
-drawLabelElement : Node Entity -> Svg msg
-drawLabelElement node =
-    text_
-        [ transform [ Translate node.label.x node.label.y ]
-        , dy (em 0.35)
-        , textAnchor AnchorMiddle
-        , fontSize (Em 0.5)
+        width : Float
+        width =
+            node.label.value.width
+    in
+    g []
+        [ rect
+            [ TypedSvg.Attributes.InPx.width width
+            , TypedSvg.Attributes.InPx.height node.label.value.height
+            , TypedSvg.Attributes.InPx.rx 3
+            , TypedSvg.Attributes.InPx.x left
+            , TypedSvg.Attributes.InPx.y top
+            , TypedSvg.Attributes.fill <| Paint Color.red
+            , TypedSvg.Attributes.fillOpacity <| TypedSvg.Types.Opacity 0.6
+            , stroke <| Paint <| Color.black
+            , strokeWidth 1
+            , Mouse.onDown (always (DragStart node.id))
+            ]
+            [ title [] [ Html.text node.label.value.processor.name ]
+            ]
+        , rect
+            [ TypedSvg.Attributes.InPx.width (width - 20)
+            , TypedSvg.Attributes.InPx.height 10
+            , TypedSvg.Attributes.InPx.x (left + 10)
+            , TypedSvg.Attributes.InPx.y (top + 1)
+            , TypedSvg.Attributes.fill <| Paint Color.grey
+            ]
+            []
+        , line
+            [ x1 left
+            , y1 (top + 11)
+            , x2 (left + width)
+            , y2 (top + 11)
+            , stroke <| Paint Color.black
+            ]
+            []
+        , text_
+            [ TypedSvg.Attributes.InPx.x (left + 3)
+            , TypedSvg.Attributes.InPx.y (top + 22)
+            , fontSize (Px 10)
+            ]
+            [ TypedSvg.Core.text node.label.value.processor.name ]
+        , text_
+            [ TypedSvg.Attributes.InPx.x (left + 3)
+            , TypedSvg.Attributes.InPx.y (top + 34)
+            , fontSize (Px 10)
+            , TypedSvg.Attributes.fontWeight FontWeightBold
+            ]
+            [ TypedSvg.Core.text node.label.value.processor.class ]
         ]
-        [ TypedSvg.Core.text node.label.value.processor.name ]
