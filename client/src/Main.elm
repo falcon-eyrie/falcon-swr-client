@@ -304,7 +304,7 @@ topBar model =
         [ width fill
         , alignTop
         , Background.color (rgb255 55 55 55)
-        , padding 30
+        , padding 20
         , spacing 30
         ]
         [ el
