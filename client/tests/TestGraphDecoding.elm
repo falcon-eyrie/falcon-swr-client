@@ -200,7 +200,7 @@ suite =
                     result : Maybe FalconProcessor
                     result =
                         Maybe.andThen (Graph.get 0 << .graph) simple
-                            |> Maybe.map (.value << .label << .node)
+                            |> Maybe.map (.processor << .value << .label << .node)
 
                     expected : FalconProcessor
                     expected =
@@ -212,7 +212,7 @@ suite =
                 let
                     result : Maybe FalconProcessor
                     result =
-                        Maybe.map (.value << .label << .node) <|
+                        Maybe.map (.processor << .value << .label << .node) <|
                             Maybe.andThen (Graph.get 1 << .graph) simple
 
                     expected : Maybe FalconProcessor
