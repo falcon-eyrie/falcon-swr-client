@@ -702,11 +702,6 @@ decodeStatusMessage =
 
 subscriptions : Model -> Sub Msg
 subscriptions model =
-    let
-        -- TODO: This is bad!
-        hackFix ( x, y ) =
-            ( x - 10, y - 140 )
-    in
     case model.graph of
         Nothing ->
             FC.receiveMessage Recv
@@ -714,9 +709,9 @@ subscriptions model =
         Just _ ->
             Sub.batch
                 [ Browser.Events.onMouseMove
-                    (Json.map (.clientPos >> hackFix >> FG.drag >> GraphControl) Mouse.eventDecoder)
+                    (Json.map (.offsetPos >> FG.drag >> GraphControl) Mouse.eventDecoder)
                 , Browser.Events.onMouseUp
-                    (Json.map (.clientPos >> hackFix >> FG.dragEnd >> GraphControl) Mouse.eventDecoder)
+                    (Json.map (.offsetPos >> FG.dragEnd >> GraphControl) Mouse.eventDecoder)
                 , FC.receiveMessage Recv
                 ]
 

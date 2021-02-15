@@ -583,25 +583,26 @@ drawNodeElement node =
     in
     g []
         [ rect
+            -- Main node body
             [ TypedSvg.Attributes.InPx.width width
             , TypedSvg.Attributes.InPx.height node.label.value.height
             , TypedSvg.Attributes.InPx.rx 3
             , TypedSvg.Attributes.InPx.x left
             , TypedSvg.Attributes.InPx.y top
             , TypedSvg.Attributes.fill <| Paint Color.red
-            , TypedSvg.Attributes.fillOpacity <| TypedSvg.Types.Opacity 0.6
             , stroke <| Paint <| Color.black
             , strokeWidth 1
-            , Mouse.onDown (always (DragStart node.id))
             ]
             [ title [] [ Html.text node.label.value.processor.name ]
             ]
         , rect
+            -- Mouse click area
             [ TypedSvg.Attributes.InPx.width (width - 20)
             , TypedSvg.Attributes.InPx.height 10
             , TypedSvg.Attributes.InPx.x (left + 10)
             , TypedSvg.Attributes.InPx.y (top + 1)
             , TypedSvg.Attributes.fill <| Paint Color.grey
+            , Mouse.onDown (always (DragStart node.id))
             ]
             []
         , line
