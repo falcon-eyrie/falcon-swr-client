@@ -55,7 +55,16 @@ export type FalconMessageStatus = {
     message: string;
 };
 
-export type FalconMessageType = 'log' | 'events' | 'response' | 'pong' | 'ack' | 'Status';
+export type FalconMessageUi = {
+    type: 'ui';
+    element: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+};
+
+export type FalconMessageType = 'log' | 'events' | 'response' | 'pong' | 'ack' | 'Status' | 'ui';
 
 export type FalconMessage =
     | FalconMessageLog
@@ -63,7 +72,8 @@ export type FalconMessage =
     | FalconMessageResponse
     | FalconMessagePong
     | FalconMessageAck
-    | FalconMessageStatus;
+    | FalconMessageStatus
+    | FalconMessageUi;
 
 export type MessageHandler = (message: FalconMessage) => void;
 
@@ -80,6 +90,17 @@ export const statusMessage = (actor: 'Bridge' | 'Falcon', connected: boolean, me
 
 export const errorMessage = (message: string, connected: boolean): FalconMessageStatus => {
     return statusMessage('Bridge', connected, message);
+};
+
+export const uiMessage = (element: string, x: number, y: number, width: number, height: number): FalconMessageUi => {
+    return {
+        type: 'ui',
+        element,
+        x,
+        y,
+        width,
+        height,
+    };
 };
 
 export type ClientConnection = {

@@ -1,10 +1,9 @@
 module FalconGraph exposing
     ( FalconGraph
     , GraphMsg
-    , drag
-    , dragEnd
     , drawGraph
     , loadGraph
+    , resize
     , saveGraph
     , update
     )
@@ -85,9 +84,18 @@ type alias GraphImpl =
     Graph Entity ( FalconConnector, FalconConnector )
 
 
+type ViewElement
+    = ViewNode Int
+    | Canvas Coordinate
+
+
 type alias FalconGraph =
     { graph : GraphImpl
-    , selected : Maybe Int
+    , selected : Maybe ViewElement
+    , viewPort : Coordinate
+    , viewPortOffset : Coordinate
+
+    --, scale : Float
     }
 
 
@@ -106,7 +114,7 @@ type alias Coordinate =
 
 
 type GraphMsg
-    = DragStart Int
+    = DragStart ViewElement
     | DragAt Coordinate
     | DragEnd Coordinate
 
@@ -135,7 +143,7 @@ loadGraph yaml =
     in
     Yaml.fromString decodeFalconGraph yaml
         |> Result.mapError errorMessage
-        |> Result.map (\graph -> FalconGraph graph Nothing)
+        |> Result.map (\graph -> FalconGraph graph Nothing (Coordinate 608 801) (Coordinate 0 0))
 
 
 saveGraph : FalconGraph -> String
@@ -143,8 +151,8 @@ saveGraph graph =
     Encode.toString 4 (encodeFalconGraph graph)
 
 
-drawGraph : FalconGraph -> Html GraphMsg
-drawGraph graph =
+drawGraph : Int -> FalconGraph -> Html GraphMsg
+drawGraph viewHeight graph =
     let
         nodes : List (Node Entity)
         nodes =
@@ -178,13 +186,38 @@ drawGraph graph =
                         []
                     ]
                 ]
+
+        dragStartHandler : Mouse.Event -> GraphMsg
+        dragStartHandler evt =
+            DragStart (Canvas << uncurry Coordinate <| evt.offsetPos)
+
+        dragHandler : Mouse.Event -> GraphMsg
+        dragHandler evt =
+            DragAt (uncurry Coordinate <| evt.offsetPos)
+
+        dragEndHandler : Mouse.Event -> GraphMsg
+        dragEndHandler evt =
+            DragEnd (uncurry Coordinate <| evt.offsetPos)
     in
     svg
         [ Html.Attributes.style "display" "block"
         , Html.Attributes.style "height" "100%"
         , Html.Attributes.style "width" "100%"
+        , Html.Attributes.id "graph-view"
+        , TypedSvg.Attributes.viewBox graph.viewPortOffset.x graph.viewPortOffset.y graph.viewPort.x (Debug.log "viewbox height" (toFloat viewHeight - 40))
+        , Mouse.onDown dragStartHandler
+        , Mouse.onMove dragHandler
+        , Mouse.onUp dragEndHandler
         ]
         [ defineArrow
+        , rect
+            -- Mouse click area
+            [ TypedSvg.Attributes.InPx.width 10
+            , TypedSvg.Attributes.InPx.height 10
+            , TypedSvg.Attributes.InPx.x 0
+            , TypedSvg.Attributes.InPx.y 0
+            ]
+            []
         , g [ class [ "links" ] ] <|
             List.map (drawLinkElement graph.graph) <|
                 Graph.edges graph.graph
@@ -193,44 +226,60 @@ drawGraph graph =
         ]
 
 
+resize : Float -> Float -> FalconGraph -> FalconGraph
+resize width height graph =
+    let
+        resized : Coordinate
+        resized =
+            Coordinate width graph.viewPort.y
+    in
+    { graph | viewPort = resized }
+
+
 update : GraphMsg -> FalconGraph -> FalconGraph
 update msg graph =
     case msg of
-        DragStart nodeId ->
-            { graph | selected = Just nodeId }
+        DragStart viewElement ->
+            if graph.selected == Nothing then
+                { graph | selected = Just viewElement }
+
+            else
+                graph
 
         DragAt position ->
             case graph.selected of
-                Just nodeId ->
-                    { graph | graph = moveNode nodeId position graph.graph }
+                Just (ViewNode nodeId) ->
+                    { graph | graph = moveNode nodeId (coordinateDifference position graph.viewPortOffset) graph.graph }
 
-                Nothing ->
+                Just (Canvas coord) ->
+                    { graph
+                        | viewPortOffset = coordinateMove graph.viewPortOffset coord position
+                        , selected = Just (Canvas position)
+                    }
+
+                _ ->
                     graph
 
         DragEnd position ->
             case graph.selected of
-                Just nodeId ->
+                Just (ViewNode nodeId) ->
                     { graph
-                        | graph = moveNode nodeId position graph.graph
+                        | graph = moveNode nodeId (coordinateDifference position graph.viewPortOffset) graph.graph
                         , selected = Nothing
                     }
 
-                Nothing ->
+                Just (Canvas coord) ->
+                    { graph
+                        | viewPortOffset = coordinateMove graph.viewPortOffset coord position
+                        , selected = Nothing
+                    }
+
+                _ ->
                     graph
 
 
 
 -- HELPERS
-
-
-drag : ( Float, Float ) -> GraphMsg
-drag ( x, y ) =
-    DragAt (Coordinate x y)
-
-
-dragEnd : ( Float, Float ) -> GraphMsg
-dragEnd ( x, y ) =
-    DragEnd (Coordinate x y)
 
 
 moveNode : Int -> Coordinate -> GraphImpl -> GraphImpl
@@ -602,7 +651,7 @@ drawNodeElement node =
             , TypedSvg.Attributes.InPx.x (left + 10)
             , TypedSvg.Attributes.InPx.y (top + 1)
             , TypedSvg.Attributes.fill <| Paint Color.grey
-            , Mouse.onDown (always (DragStart node.id))
+            , Mouse.onDown (always (DragStart (ViewNode node.id)))
             ]
             []
         , line
@@ -627,3 +676,18 @@ drawNodeElement node =
             ]
             [ TypedSvg.Core.text node.label.value.processor.class ]
         ]
+
+
+coordinateDifference : Coordinate -> Coordinate -> Coordinate
+coordinateDifference fst snd =
+    Coordinate (fst.x - snd.x) (fst.y - snd.y)
+
+
+coordinateMove : Coordinate -> Coordinate -> Coordinate -> Coordinate
+coordinateMove toMove start end =
+    let
+        delta : Coordinate
+        delta =
+            coordinateDifference start end
+    in
+    Coordinate (toMove.x + delta.x) (toMove.y + delta.y)

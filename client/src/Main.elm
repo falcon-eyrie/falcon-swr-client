@@ -43,6 +43,7 @@ type FalconMessage
     | Response ( List String, List String )
     | Ack String
     | StatusMessage Status.Actor Bool String
+    | UiMessage String ( Float, Float ) ( Float, Float )
 
 
 type Connection
@@ -57,6 +58,7 @@ type alias Model =
     , graph : Maybe FG.FalconGraph
     , log : List LogEntry
     , resources : List String
+    , viewportSize : { width : Int, height : Int }
     }
 
 
@@ -79,13 +81,14 @@ type Msg
     | StopGraph
 
 
-init : () -> ( Model, Cmd Msg )
-init _ =
+init : { width : Float, height : Float } -> ( Model, Cmd Msg )
+init viewport =
     ( { status = Status.init
       , falcon = NotConnected ""
       , graph = Nothing
       , log = []
       , resources = []
+      , viewportSize = { width = truncate viewport.width, height = truncate viewport.height }
       }
     , Cmd.none
     )
@@ -225,6 +228,15 @@ nativeReceive model data =
               }
             , Cmd.none
             )
+
+        Ok (UiMessage "window" _ ( w, h )) ->
+            ( { model | viewportSize = { width = truncate w, height = truncate h } }, Cmd.none )
+
+        Ok (UiMessage "graph-view" _ ( w, h )) ->
+            ( { model | graph = Maybe.map (FG.resize w h) model.graph }, Cmd.none )
+
+        Ok (UiMessage _ _ _) ->
+            ( model, Cmd.none )
 
         Err err ->
             ( { model
@@ -409,8 +421,8 @@ mainApp model =
         , spacing 20
         ]
         [ displayResource model
-        , mainPlot
-        , logArea Time.utc model.log
+        , mainPlot model.viewportSize.height
+        , logArea model.viewportSize.height Time.utc model.log
         ]
 
 
@@ -420,11 +432,11 @@ fileSelect =
         inputButton "Load graph from file" YamlRequested
 
 
-mainPlot : Element Msg
-mainPlot =
+mainPlot : Int -> Element Msg
+mainPlot viewportHeight =
     el
         [ width fill
-        , height fill
+        , height (fill |> maximum (viewportHeight - 146))
         , Background.color (rgb255 255 255 255)
         ]
         (html <|
@@ -434,11 +446,11 @@ mainPlot =
         )
 
 
-logArea : Time.Zone -> List LogEntry -> Element Msg
-logArea timeZone logs =
+logArea : Int -> Time.Zone -> List LogEntry -> Element Msg
+logArea viewportHeight timeZone logs =
     el
         [ width fill
-        , height (fill |> maximum 917)
+        , height (fill |> maximum (viewportHeight - 146))
         , alignTop
         , Background.color (rgb255 255 255 255)
         , padding 5
@@ -502,10 +514,14 @@ displayResource model =
                 { onPress = Just (SelectResource res)
                 , label = text res
                 }
+
+        maxHeight : Int
+        maxHeight =
+            model.viewportSize.height - 146
     in
     el
-        [ width <| fill
-        , height fill
+        [ width fill
+        , height (px maxHeight)
         , Background.color (rgb255 255 255 255)
         , centerX
         , centerY
@@ -516,6 +532,7 @@ displayResource model =
                 column
                     [ height fill
                     , width fill
+                    , scrollbars
                     ]
                     (List.map clickableResource model.resources
                         ++ [ fileSelect ]
@@ -527,7 +544,7 @@ displayResource model =
                     , width fill
                     ]
                     [ graphControlToolbar
-                    , html (Html.map GraphControl <| FG.drawGraph graph)
+                    , html (Html.map GraphControl <| FG.drawGraph maxHeight graph)
                     ]
 
 
@@ -607,6 +624,9 @@ decodeMessage =
                 "Status" ->
                     decodeStatusMessage
 
+                "ui" ->
+                    decodeUiMessage
+
                 _ ->
                     Json.fail ("Not a valid message type: " ++ msgType)
     in
@@ -631,10 +651,6 @@ decodeResponseMessage =
             (Json.list Json.string)
             |> Json.andThen listToTuple
         )
-
-
-
--- {"Log":{"level":"STATE","timestamp":1595431794,"message":"READY"}}
 
 
 decodeLogMessage : Json.Decoder FalconMessage
@@ -668,10 +684,6 @@ decodeLogMessage =
     Json.map Log (Json.field "level" Json.string |> Json.andThen entry)
 
 
-
--- {"Events":[{"timestamp":6944031,"signal":0.3784312381322367,"threshold":4.352259167358142},...
-
-
 decodeStatusMessage : Json.Decoder FalconMessage
 decodeStatusMessage =
     let
@@ -696,35 +708,25 @@ decodeStatusMessage =
         (Json.field "message" Json.string)
 
 
-
--- SUBSCRIPTIONS
-
-
-subscriptions : Model -> Sub Msg
-subscriptions model =
-    case model.graph of
-        Nothing ->
-            FC.receiveMessage Recv
-
-        Just _ ->
-            Sub.batch
-                [ Browser.Events.onMouseMove
-                    (Json.map (.offsetPos >> FG.drag >> GraphControl) Mouse.eventDecoder)
-                , Browser.Events.onMouseUp
-                    (Json.map (.offsetPos >> FG.dragEnd >> GraphControl) Mouse.eventDecoder)
-                , FC.receiveMessage Recv
-                ]
+decodeUiMessage : Json.Decoder FalconMessage
+decodeUiMessage =
+    Json.map5 (\elem x y w h -> UiMessage elem ( x, y ) ( w, h ))
+        (Json.field "element" Json.string)
+        (Json.field "x" Json.float)
+        (Json.field "y" Json.float)
+        (Json.field "width" Json.float)
+        (Json.field "height" Json.float)
 
 
 
 -- MAIN PROGRAM
 
 
-main : Program () Model Msg
+main : Program { width : Float, height : Float } Model Msg
 main =
     Browser.document
         { init = init
         , view = view
         , update = update
-        , subscriptions = subscriptions
+        , subscriptions = always (FC.receiveMessage Recv)
         }

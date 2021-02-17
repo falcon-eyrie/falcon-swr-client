@@ -6,6 +6,7 @@ import { chartdata } from './plot';
 
 const app = Elm.Main.init({
     node: document.querySelector('main'),
+    flags: { width: window.innerWidth, height: window.innerHeight },
 });
 
 const errors: Client.ErrorHandler = (message: string, connected: boolean) => {
@@ -19,6 +20,7 @@ const messages: Client.MessageHandler = (message: Client.FalconMessage): void =>
         case 'response': /* Falls through */
         case 'ack': /* Falls through */
         case 'Status':
+        case 'ui':
             app.ports.receiveMessage.send(message);
             break;
 
@@ -45,4 +47,13 @@ const connection: Client.ClientConnection = Client.connectToBridge(
 
 app.ports.sendMessage.subscribe((message: string[]) => {
     Client.sendMessage(connection, message);
+});
+
+window.addEventListener('resize', () => {
+    const graphView: HTMLElement | null = document.getElementById('graph-view');
+    if (graphView !== null) {
+        const rect = graphView.getBoundingClientRect();
+        messages(Client.uiMessage('graph-view', rect.x, rect.y, rect.width, rect.height));
+    }
+    messages(Client.uiMessage('window', 0, 0, window.innerWidth, window.innerHeight));
 });
