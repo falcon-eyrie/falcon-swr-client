@@ -1,6 +1,7 @@
 port module FalconControl exposing
     ( build
     , connect
+    , destroy
     , disconnect
     , getGraph
     , receiveMessage
@@ -110,6 +111,12 @@ stop : Cmd msg
 stop =
     sendMessage <|
         message (Request [ "graph", "stop" ])
+
+
+destroy : Cmd msg
+destroy =
+    sendMessage <|
+        message (Request [ "graph", "destroy" ])
 
 
 

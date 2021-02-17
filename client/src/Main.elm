@@ -12,7 +12,7 @@ import FalconGraph as FG
 import File exposing (File)
 import File.Select as Select
 import Html
-import Html.Attributes
+import Html.Attributes as HA
 import Html.Events
 import Html.Events.Extra.Mouse as Mouse
 import Json.Decode as Json
@@ -79,6 +79,7 @@ type Msg
     | SelectResource String
     | StartGraph
     | StopGraph
+    | DestroyGraph
 
 
 init : { width : Float, height : Float } -> ( Model, Cmd Msg )
@@ -139,6 +140,9 @@ update msg model =
 
         StopGraph ->
             ( model, FC.stop )
+
+        DestroyGraph ->
+            ( model, FC.destroy )
 
 
 guiLoadGraph : Model -> String -> Model
@@ -259,6 +263,14 @@ fromResponse model response =
 
                 _ ->
                     { model | status = Status.update model.status Status.Falcon True status }
+
+        ( [ "graph", "destroy" ], [ status ] ) ->
+            case status of
+                "OK" ->
+                    { model | graph = Nothing }
+
+                _ ->
+                    model
 
         ( [ "resources", "list" ], resources ) ->
             { model
@@ -441,7 +453,7 @@ mainPlot viewportHeight =
         ]
         (html <|
             Html.node "event-plot"
-                [ Html.Attributes.attribute "name" "main" ]
+                [ HA.attribute "name" "main" ]
                 []
         )
 
@@ -558,14 +570,19 @@ graphControlToolbar =
         , Font.color (rgb255 255 255 255)
         ]
         [ Input.button
-            []
+            [ htmlAttribute <| HA.title "Stop processing" ]
             { label = text "⏹"
             , onPress = Just StopGraph
             }
         , Input.button
-            []
+            [ htmlAttribute <| HA.title "Start processing" ]
             { label = text "▶"
             , onPress = Just StartGraph
+            }
+        , Input.button
+            [ htmlAttribute <| HA.title "Destroy graph" ]
+            { label = text "✘"
+            , onPress = Just DestroyGraph
             }
         ]
 
