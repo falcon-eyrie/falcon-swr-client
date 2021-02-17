@@ -24,6 +24,7 @@ import Graph exposing (Edge, Graph, Node, NodeContext)
 import Html exposing (Html)
 import Html.Attributes
 import Html.Events.Extra.Mouse as Mouse
+import Html.Events.Extra.Wheel as Wheel
 import List.Extra as ListE
 import Monocle.Lens as Lens exposing (Lens)
 import Path.LowLevel as SvgPath
@@ -85,7 +86,7 @@ type alias GraphImpl =
 
 
 type ViewElement
-    = ViewNode Int
+    = ViewNode Int Coordinate
     | Canvas Coordinate
 
 
@@ -94,8 +95,7 @@ type alias FalconGraph =
     , selected : Maybe ViewElement
     , viewPort : Coordinate
     , viewPortOffset : Coordinate
-
-    --, scale : Float
+    , scale : Float
     }
 
 
@@ -117,6 +117,8 @@ type GraphMsg
     = DragStart ViewElement
     | DragAt Coordinate
     | DragEnd Coordinate
+    | ZoomIn
+    | ZoomOut
 
 
 nodeWidth : Float
@@ -143,7 +145,7 @@ loadGraph yaml =
     in
     Yaml.fromString decodeFalconGraph yaml
         |> Result.mapError errorMessage
-        |> Result.map (\graph -> FalconGraph graph Nothing (Coordinate 608 801) (Coordinate 0 0))
+        |> Result.map (\graph -> FalconGraph graph Nothing (Coordinate 608 801) (Coordinate 0 0) 1.0)
 
 
 saveGraph : FalconGraph -> String
@@ -198,16 +200,25 @@ drawGraph viewHeight graph =
         dragEndHandler : Mouse.Event -> GraphMsg
         dragEndHandler evt =
             DragEnd (uncurry Coordinate <| evt.offsetPos)
+
+        wheelHandler : Wheel.Event -> GraphMsg
+        wheelHandler evt =
+            if evt.deltaY > 0 then
+                ZoomOut
+
+            else
+                ZoomIn
     in
     svg
         [ Html.Attributes.style "display" "block"
         , Html.Attributes.style "height" "100%"
         , Html.Attributes.style "width" "100%"
         , Html.Attributes.id "graph-view"
-        , TypedSvg.Attributes.viewBox graph.viewPortOffset.x graph.viewPortOffset.y graph.viewPort.x (Debug.log "viewbox height" (toFloat viewHeight - 40))
+        , TypedSvg.Attributes.viewBox graph.viewPortOffset.x graph.viewPortOffset.y graph.viewPort.x (toFloat viewHeight - 40)
         , Mouse.onDown dragStartHandler
         , Mouse.onMove dragHandler
         , Mouse.onUp dragEndHandler
+        , Wheel.onWheel wheelHandler
         ]
         [ defineArrow
         , rect
@@ -248,8 +259,8 @@ update msg graph =
 
         DragAt position ->
             case graph.selected of
-                Just (ViewNode nodeId) ->
-                    { graph | graph = moveNode nodeId (coordinateDifference position graph.viewPortOffset) graph.graph }
+                Just (ViewNode nodeId coord) ->
+                    { graph | graph = moveNode nodeId (coordinateAdd position graph.viewPortOffset) graph.graph }
 
                 Just (Canvas coord) ->
                     { graph
@@ -262,9 +273,9 @@ update msg graph =
 
         DragEnd position ->
             case graph.selected of
-                Just (ViewNode nodeId) ->
+                Just (ViewNode nodeId coord) ->
                     { graph
-                        | graph = moveNode nodeId (coordinateDifference position graph.viewPortOffset) graph.graph
+                        | graph = moveNode nodeId (coordinateAdd position graph.viewPortOffset) graph.graph
                         , selected = Nothing
                     }
 
@@ -276,6 +287,12 @@ update msg graph =
 
                 _ ->
                     graph
+
+        ZoomIn ->
+            { graph | scale = graph.scale + 0.1 }
+
+        ZoomOut ->
+            { graph | scale = graph.scale - 0.1 }
 
 
 
@@ -651,7 +668,7 @@ drawNodeElement node =
             , TypedSvg.Attributes.InPx.x (left + 10)
             , TypedSvg.Attributes.InPx.y (top + 1)
             , TypedSvg.Attributes.fill <| Paint Color.grey
-            , Mouse.onDown (always (DragStart (ViewNode node.id)))
+            , Mouse.onDown (\evt -> DragStart (ViewNode node.id <| uncurry Coordinate evt.offsetPos))
             ]
             []
         , line
@@ -678,16 +695,16 @@ drawNodeElement node =
         ]
 
 
-coordinateDifference : Coordinate -> Coordinate -> Coordinate
-coordinateDifference fst snd =
-    Coordinate (fst.x - snd.x) (fst.y - snd.y)
-
-
 coordinateMove : Coordinate -> Coordinate -> Coordinate -> Coordinate
 coordinateMove toMove start end =
     let
         delta : Coordinate
         delta =
-            coordinateDifference start end
+            Coordinate (start.x - end.x) (start.y - end.y)
     in
     Coordinate (toMove.x + delta.x) (toMove.y + delta.y)
+
+
+coordinateAdd : Coordinate -> Coordinate -> Coordinate
+coordinateAdd a b =
+    Coordinate (a.x + b.x) (a.y + b.y)
