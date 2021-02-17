@@ -214,21 +214,17 @@ drawGraph viewHeight graph =
         , Html.Attributes.style "height" "100%"
         , Html.Attributes.style "width" "100%"
         , Html.Attributes.id "graph-view"
-        , TypedSvg.Attributes.viewBox graph.viewPortOffset.x graph.viewPortOffset.y graph.viewPort.x (toFloat viewHeight - 40)
+        , TypedSvg.Attributes.viewBox
+            graph.viewPortOffset.x
+            graph.viewPortOffset.y
+            (graph.viewPort.x * graph.scale)
+            ((toFloat viewHeight - 40) * graph.scale)
         , Mouse.onDown dragStartHandler
         , Mouse.onMove dragHandler
         , Mouse.onUp dragEndHandler
         , Wheel.onWheel wheelHandler
         ]
         [ defineArrow
-        , rect
-            -- Mouse click area
-            [ TypedSvg.Attributes.InPx.width 10
-            , TypedSvg.Attributes.InPx.height 10
-            , TypedSvg.Attributes.InPx.x 0
-            , TypedSvg.Attributes.InPx.y 0
-            ]
-            []
         , g [ class [ "links" ] ] <|
             List.map (drawLinkElement graph.graph) <|
                 Graph.edges graph.graph
@@ -260,11 +256,17 @@ update msg graph =
         DragAt position ->
             case graph.selected of
                 Just (ViewNode nodeId coord) ->
-                    { graph | graph = moveNode nodeId (coordinateAdd position graph.viewPortOffset) graph.graph }
+                    { graph
+                        | graph =
+                            moveNode
+                                nodeId
+                                (coordinateAdd graph.scale position <| scaleCoordinate (1 / graph.scale) graph.viewPortOffset)
+                                graph.graph
+                    }
 
                 Just (Canvas coord) ->
                     { graph
-                        | viewPortOffset = coordinateMove graph.viewPortOffset coord position
+                        | viewPortOffset = coordinateMove graph.scale graph.viewPortOffset coord position
                         , selected = Just (Canvas position)
                     }
 
@@ -275,13 +277,17 @@ update msg graph =
             case graph.selected of
                 Just (ViewNode nodeId coord) ->
                     { graph
-                        | graph = moveNode nodeId (coordinateAdd position graph.viewPortOffset) graph.graph
+                        | graph =
+                            moveNode
+                                nodeId
+                                (coordinateAdd graph.scale position <| scaleCoordinate (1 / graph.scale) graph.viewPortOffset)
+                                graph.graph
                         , selected = Nothing
                     }
 
                 Just (Canvas coord) ->
                     { graph
-                        | viewPortOffset = coordinateMove graph.viewPortOffset coord position
+                        | viewPortOffset = coordinateMove graph.scale graph.viewPortOffset coord position
                         , selected = Nothing
                     }
 
@@ -666,7 +672,7 @@ drawNodeElement node =
             [ TypedSvg.Attributes.InPx.width (width - 20)
             , TypedSvg.Attributes.InPx.height 10
             , TypedSvg.Attributes.InPx.x (left + 10)
-            , TypedSvg.Attributes.InPx.y (top + 1)
+            , TypedSvg.Attributes.InPx.y (top + 0.5)
             , TypedSvg.Attributes.fill <| Paint Color.grey
             , Mouse.onDown (\evt -> DragStart (ViewNode node.id <| uncurry Coordinate evt.offsetPos))
             ]
@@ -695,16 +701,22 @@ drawNodeElement node =
         ]
 
 
-coordinateMove : Coordinate -> Coordinate -> Coordinate -> Coordinate
-coordinateMove toMove start end =
+coordinateMove : Float -> Coordinate -> Coordinate -> Coordinate -> Coordinate
+coordinateMove scale toMove start end =
     let
         delta : Coordinate
         delta =
-            Coordinate (start.x - end.x) (start.y - end.y)
+            Coordinate (scale * (start.x - end.x)) (scale * (start.y - end.y))
     in
     Coordinate (toMove.x + delta.x) (toMove.y + delta.y)
 
 
-coordinateAdd : Coordinate -> Coordinate -> Coordinate
-coordinateAdd a b =
+coordinateAdd : Float -> Coordinate -> Coordinate -> Coordinate
+coordinateAdd scale a b =
     Coordinate (a.x + b.x) (a.y + b.y)
+        |> scaleCoordinate scale
+
+
+scaleCoordinate : Float -> Coordinate -> Coordinate
+scaleCoordinate scale coord =
+    Coordinate (scale * coord.x) (scale * coord.y)
