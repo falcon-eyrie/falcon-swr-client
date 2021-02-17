@@ -370,12 +370,12 @@ makeGraph processors connectors =
 
         links : List Link
         links =
-            List.map (\edge -> Link edge.from edge.to 120 Nothing) edges
+            List.map (\edge -> Link edge.from edge.to 200 (Just 2)) edges
 
         forces : List (Force.Force Int)
         forces =
             [ Force.customLinks 1 links
-            , Force.manyBodyStrength -120 <| List.range 0 (List.length processors)
+            , Force.manyBodyStrength -240 <| List.range 0 (List.length processors)
             , Force.center 250 400 -- TODO: These should be dynamic on the window size
             ]
     in
