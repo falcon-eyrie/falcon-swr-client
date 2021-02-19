@@ -34,7 +34,7 @@ impl Server {
         let (proxy_sender, proxy_receiver) = mpsc::unbounded_channel::<model::InputParcel>();
         let proxy = self.proxy.clone();
 
-        debug!("Running the server");
+        debug!("Running the server @ 127.0.0.1:{}", self.port);
 
         let bridge = warp::path("bridge")
             .and(warp::ws())
