@@ -3,7 +3,7 @@ module TestGraphDecoding exposing (suite)
 import Dict
 import Expect
 import FalconGraph exposing (FalconGraph, loadGraph)
-import FalconProcessor exposing (FalconProcessor, saveConnector)
+import FalconProcessor exposing (FalconProcessor, StatePermission(..), StateType(..), saveConnector)
 import Graph
 import Test exposing (Test, describe, only, test)
 import Yaml.Decode exposing (Value, fromString, value)
@@ -159,6 +159,144 @@ options:
 """
 
 
+graphYamlResponse : String
+graphYamlResponse =
+    """
+falcon:
+  version: 1
+graph:
+  processors:
+    CORTEX-detector:
+      inports:
+        data:
+          datatype: multichannel
+          nslots_min: 1
+          nslots_max: 1
+          cache: false
+          time_out: -1
+      outports:
+        events:
+          datatype: event
+          nslots_min: 1
+          nslots_max: 1
+          buffer_size: 200
+          wait_strategy: blocking
+        statistics:
+          datatype: multichannel
+          nslots_min: 1
+          nslots_max: 1
+          buffer_size: 200
+          wait_strategy: blocking
+      states:
+        analysis-lockout-time:
+          permission: W
+          value: 30.000000
+          description: ""
+        detection-enabled:
+          permission: N
+          description: ""
+        deviation:
+          permission: R
+          value: 0.000000
+          description: ""
+        stream-events:
+          permission: W
+          value: 1
+          description: ""
+        stream-statistics:
+          permission: W
+          value: 0
+          description: ""
+      class: RippleDetector
+    eventfilter:
+      inports:
+        blocking-events:
+          datatype: event
+          nslots_min: 1
+          nslots_max: 256
+          cache: false
+          time_out: 0
+        events:
+          datatype: event
+          nslots_min: 1
+          nslots_max: 256
+          cache: false
+          time_out: 0
+      outports:
+        events:
+          datatype: event
+          nslots_min: 1
+          nslots_max: 1
+          buffer_size: 200
+          wait_strategy: blocking
+      class: EventFilter
+      options:
+        target event: ripple
+        block duration: 40
+        sync time: 1.5
+        block wait time: 4
+        detection criterion: any
+        discard warnings: false
+    networksink:
+      inports:
+        data:
+          datatype: any
+          nslots_min: 1
+          nslots_max: 256
+          cache: false
+          time_out: 0
+      class: ZMQSerializer
+      options:
+        encoding: binary
+        format: compact
+    ripple-filter:
+      inports:
+        data:
+          datatype: multichannel
+          nslots_min: 0
+          nslots_max: 256
+          cache: false
+          time_out: -1
+      outports:
+        data:
+          datatype: multichannel
+          nslots_min: 0
+          nslots_max: 256
+          buffer_size: 200
+          wait_strategy: blocking
+      class: MultiChannelFilter
+    source:
+      outports:
+        cx:
+          datatype: multichannel
+          nslots_min: 1
+          nslots_max: 1
+          buffer_size: 500
+          wait_strategy: blocking
+        hp:
+          datatype: multichannel
+          nslots_min: 1
+          nslots_max: 1
+          buffer_size: 500
+          wait_strategy: blocking
+      class: NlxReader
+      options:
+        address: 127.0.0.1
+        port: 5000
+        batch size: 3
+        update interval: 10
+        channelmap:
+          hp: [13, 20]
+          cx: [9]
+  connections:
+    - source.hp.0=ripple-filter.data.0
+    - ripple-filter.data.1=CORTEX-detector.data.0
+    - CORTEX-detector.events.0=eventfilter.blocking-events.0
+    - eventfilter.events.0=networksink.data.0
+  states: ~
+"""
+
+
 suite : Test
 suite =
     let
@@ -177,6 +315,10 @@ suite =
         fullGraph : Maybe FalconGraph
         fullGraph =
             loadGraph fullGraphText |> Result.toMaybe
+
+        graphYaml : Maybe FalconGraph
+        graphYaml =
+            loadGraph graphYamlResponse |> Result.toMaybe
     in
     describe "decoding graphs"
         [ test "simple size" <|
@@ -194,6 +336,11 @@ suite =
                 Expect.equal 3 <|
                     Maybe.withDefault 0 <|
                         Maybe.map (Graph.size << .graph) miso
+        , test "graph yaml size" <|
+            \_ ->
+                Expect.equal 5 <|
+                    Maybe.withDefault 0 <|
+                        Maybe.map (Graph.size << .graph) graphYaml
         , test "simple: check first node" <|
             \_ ->
                 let
@@ -204,7 +351,7 @@ suite =
 
                     expected : FalconProcessor
                     expected =
-                        FalconProcessor "sink" "ZMQSerializer" [] Dict.empty
+                        FalconProcessor "sink" "ZMQSerializer" [] Dict.empty Dict.empty
                 in
                 Expect.equal (Just expected) result
         , test "simple: check second node" <|
@@ -221,7 +368,7 @@ suite =
                             |> Result.toMaybe
                             |> Maybe.map
                                 (\value4 ->
-                                    FalconProcessor "source" "NlxReader" [] (Dict.fromList [ ( "some option", value4 ) ])
+                                    FalconProcessor "source" "NlxReader" [] (Dict.fromList [ ( "some option", value4 ) ]) Dict.empty
                                 )
                 in
                 Expect.equal expected result
@@ -284,4 +431,43 @@ suite =
                 Expect.equal 11 <|
                     Maybe.withDefault 0 <|
                         Maybe.map (Graph.size << .graph) fullGraph
+        , test "graph yaml states" <|
+            \_ ->
+                let
+                    result =
+                        graphYaml
+                            |> Maybe.map
+                                (List.filter (\node -> not (Dict.isEmpty node.label.value.processor.state))
+                                    << Graph.nodes
+                                    << .graph
+                                )
+                            |> Maybe.withDefault []
+                            |> List.map (\node -> node.label.value.processor.state)
+
+                    expected =
+                        [ Dict.fromList
+                            [ ( "analysis-lockout-time"
+                              , { permission = Write
+                                , value = Number 30
+                                }
+                              )
+                            , ( "deviation"
+                              , { permission = Read
+                                , value = Number 0
+                                }
+                              )
+                            , ( "stream-events"
+                              , { permission = Write
+                                , value = Boolean True
+                                }
+                              )
+                            , ( "stream-statistics"
+                              , { permission = Write
+                                , value = Boolean False
+                                }
+                              )
+                            ]
+                        ]
+                in
+                Expect.equal result expected
         ]

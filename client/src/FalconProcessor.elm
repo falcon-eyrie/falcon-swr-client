@@ -1,7 +1,7 @@
 module FalconProcessor exposing
     ( FalconProcessor, FalconPort, FalconConnector
     , parseConnector, saveConnector
-    , parseProcessor
+    , State, StatePermission(..), StateType(..), parseProcessor
     )
 
 {-| Represent vertices and edges in a Falcon processing graph.
@@ -58,6 +58,7 @@ type alias FalconProcessor =
     , class : String -- class name of a processor
     , ports : List FalconPort -- edges connect to these
     , options : Dict String Value -- options attached to each processor
+    , state : Dict String State -- state attached to each processor
     }
 
 
@@ -74,6 +75,23 @@ type alias FalconPort =
 type alias FalconConnector =
     { processor : String
     , prt : Maybe FalconPort -- a port does not need to be named
+    }
+
+
+type StateType
+    = Boolean Bool
+    | Number Float
+
+
+type StatePermission
+    = Read
+    | Write
+    | None
+
+
+type alias State =
+    { value : StateType
+    , permission : StatePermission
     }
 
 
@@ -292,7 +310,7 @@ extractPart =
             else
                 succeed s
     in
-    chompWhile (\c -> Char.isAlphaNum c || (c == '_'))
+    chompWhile (\c -> Char.isAlphaNum c || (c == '_') || (c == '-'))
         |> getChompedString
         |> andThen nonempty
 

@@ -62,11 +62,6 @@ type alias Model =
     }
 
 
-type RequestCategory
-    = Falcon
-    | Bridge
-
-
 type Msg
     = YamlRequested
     | YamlSelected File
@@ -211,7 +206,7 @@ nativeReceive model data =
             ( { model | log = log :: model.log }, Cmd.none )
 
         Ok (Response response) ->
-            ( fromResponse model response, Cmd.none )
+            fromResponse model response
 
         Ok (Ack "connected") ->
             ( { model | status = Status.update model.status Status.Falcon True "", falcon = connected model.falcon }
@@ -250,30 +245,37 @@ nativeReceive model data =
             )
 
 
-fromResponse : Model -> ( List String, List String ) -> Model
+fromResponse : Model -> ( List String, List String ) -> ( Model, Cmd Msg )
 fromResponse model response =
     case response of
         ( [ "graph", "state" ], [ status ] ) ->
-            { model | status = Status.update model.status Status.Falcon True status }
+            ( { model | status = Status.update model.status Status.Falcon True status }, Cmd.none )
 
         ( [ "graph", "build", graph ], [ status ] ) ->
             case status of
                 "OK" ->
-                    guiLoadGraph model graph
+                    ( model, FC.options )
 
                 _ ->
-                    { model | status = Status.update model.status Status.Falcon True status }
+                    ( { model | status = Status.update model.status Status.Falcon True status }, Cmd.none )
 
         ( [ "graph", "destroy" ], [ status ] ) ->
             case status of
                 "OK" ->
-                    { model | graph = Nothing }
+                    ( { model | graph = Nothing }, Cmd.none )
 
                 _ ->
-                    model
+                    ( model, Cmd.none )
+
+        ( [ "graph", "yaml" ], [ yaml ] ) ->
+            let
+                _ =
+                    Debug.log "GRAPH YAML" yaml
+            in
+            ( guiLoadGraph model yaml, Cmd.none )
 
         ( [ "resources", "list" ], resources ) ->
-            { model
+            ( { model
                 | resources =
                     List.map
                         (\r ->
@@ -284,13 +286,15 @@ fromResponse model response =
                                 r
                         )
                         resources
-            }
+              }
+            , Cmd.none
+            )
 
         ( [ "resources", "graphs", _ ], [ graph ] ) ->
-            guiLoadGraph model graph
+            ( guiLoadGraph model graph, Cmd.none )
 
         _ ->
-            model
+            ( model, Cmd.none )
 
 
 view : Model -> Browser.Document Msg

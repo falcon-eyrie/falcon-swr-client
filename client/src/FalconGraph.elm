@@ -15,6 +15,9 @@ import FalconProcessor
     exposing
         ( FalconConnector
         , FalconProcessor
+        , State
+        , StatePermission(..)
+        , StateType(..)
         , parseConnector
         , parseProcessor
         , saveConnector
@@ -384,6 +387,15 @@ makeGraph processors connectors =
             , Force.manyBodyStrength -240 <| List.range 0 (List.length processors)
             , Force.center 250 400 -- TODO: These should be dynamic on the window size
             ]
+
+        _ =
+            Debug.log "processors" processors
+
+        _ =
+            Debug.log "links" edges
+
+        _ =
+            Debug.log "connectors" connectors
     in
     Graph.fromNodesAndEdges
         (processors
@@ -406,7 +418,12 @@ decodeFalconGraph =
     Yaml.map4 (\procs conns opts _ -> makeGraph (attachOptions procs opts) conns)
         (Yaml.at [ "graph", "processors" ] decodeProcessors)
         (Yaml.at [ "graph", "connections" ] decodeConnections)
-        (Yaml.field "options" decodeOptions)
+        (Yaml.maybe (Yaml.field "options" decodeOptions)
+            |> Yaml.andThen
+                (\opt ->
+                    Yaml.succeed <| Maybe.withDefault Dict.empty opt
+                )
+        )
         (Yaml.at [ "falcon", "version" ] Yaml.float)
 
 
@@ -433,7 +450,7 @@ decodeConnections =
         parse s =
             case endPoints s of
                 Just connectors ->
-                    Yaml.succeed connectors
+                    Yaml.succeed <| Debug.log "connectors" connectors
 
                 _ ->
                     Yaml.fail ("Cannot determine connections from '" ++ s ++ "'")
@@ -450,16 +467,24 @@ decodeConnections =
 decodeProcessors : Yaml.Decoder (List FalconProcessor)
 decodeProcessors =
     let
-        createProcessor : ( String, ( String, Maybe (Dict.Dict String Yaml.Value) ) ) -> List FalconProcessor
-        createProcessor ( name, ( class, options ) ) =
+        createProcessor : ( String, ( String, Maybe (Dict.Dict String Yaml.Value), Maybe (Dict.Dict String State) ) ) -> List FalconProcessor
+        createProcessor ( name, ( class, options, state ) ) =
             String.trim name
                 |> parseProcessor
-                |> List.map (\n -> FalconProcessor n class [] (Maybe.withDefault Dict.empty options))
+                |> List.map
+                    (\n ->
+                        FalconProcessor n
+                            class
+                            []
+                            (Maybe.withDefault Dict.empty options)
+                            (Maybe.withDefault Dict.empty state)
+                    )
     in
     Yaml.dict
-        (Yaml.map2 Tuple.pair
+        (Yaml.map3 (\cls opt state -> ( cls, opt, state ))
             (Yaml.field "class" Yaml.string)
             (Yaml.maybe (Yaml.field "options" (Yaml.dict Yaml.value)))
+            (Yaml.maybe (Yaml.field "states" decodeState))
         )
         |> Yaml.andThen
             (Yaml.succeed
@@ -475,6 +500,35 @@ decodeOptions =
         |> Yaml.andThen (\a -> Yaml.succeed (Maybe.withDefault Dict.empty a))
 
 
+decodeState : Yaml.Decoder (Dict.Dict String State)
+decodeState =
+    let
+        permission : String -> StatePermission
+        permission val =
+            case val of
+                "W" ->
+                    Write
+
+                "R" ->
+                    Read
+
+                _ ->
+                    None
+    in
+    Yaml.dict
+        (Yaml.map2 State
+            (Yaml.field "value" <|
+                Yaml.oneOf
+                    [ Yaml.int
+                        |> Yaml.map (\v -> Boolean <| not (v == 0))
+                    , Yaml.float
+                        |> Yaml.map (\v -> Number v)
+                    ]
+            )
+            (Yaml.field "permission" Yaml.string |> Yaml.map permission)
+        )
+
+
 attachOptions : List FalconProcessor -> Dict.Dict String (Dict.Dict String Yaml.Value) -> List FalconProcessor
 attachOptions procs opts =
     let
@@ -488,6 +542,7 @@ attachOptions procs opts =
                     proc.options
                     (Maybe.withDefault Dict.empty (Dict.get proc.name opts))
                 )
+                proc.state
     in
     List.map attachOptionsImpl procs
 
