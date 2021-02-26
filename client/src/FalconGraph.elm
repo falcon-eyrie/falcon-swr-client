@@ -403,6 +403,15 @@ makeGraph processors connectors =
             , Force.manyBodyStrength -240 <| List.range 0 (List.length processors)
             , Force.center 250 400 -- TODO: These should be dynamic on the window size
             ]
+
+        displayHeight : StateType -> Float
+        displayHeight s =
+            case s of
+                Boolean _ ->
+                    17
+
+                Number _ ->
+                    28
     in
     Graph.fromNodesAndEdges
         (processors
@@ -410,7 +419,13 @@ makeGraph processors connectors =
                 (\processor ->
                     { processor = processor
                     , width = nodeWidth
-                    , height = nodeHeight + (toFloat (Dict.size processor.state) * 10)
+                    , height =
+                        nodeHeight
+                            + (List.map
+                                (displayHeight << .value)
+                                (Dict.values processor.state)
+                                |> List.sum
+                              )
                     }
                 )
             |> List.indexedMap Force.entity
@@ -719,6 +734,10 @@ drawNodeElement node =
         width =
             node.label.value.width
 
+        nodeName : String
+        nodeName =
+            node.label.value.processor.name
+
         showState : ( String, State ) -> Html msg
         showState ( name, state ) =
             case state.value of
@@ -730,12 +749,13 @@ drawNodeElement node =
                         [ Html.input
                             [ Html.Attributes.type_ "checkbox"
                             , Html.Attributes.checked b
-                            , Html.Attributes.id name
+                            , Html.Attributes.id (nodeName ++ name)
                             , Html.Attributes.style "height" "8px"
+                            , Html.Attributes.readonly (state.permission /= Write)
                             ]
                             []
                         , Html.label
-                            [ Html.Attributes.for name
+                            [ Html.Attributes.for (nodeName ++ name)
                             , Html.Attributes.style "font-size" "10px"
                             ]
                             [ Html.text name ]
@@ -743,21 +763,23 @@ drawNodeElement node =
 
                 Number n ->
                     Html.div
-                        [ Html.Attributes.style "margin-top" "-5px"
-                        , Html.Attributes.style "width" (String.fromFloat width ++ "px")
+                        [ Html.Attributes.style "width"
+                            (String.fromFloat width ++ "px")
                         ]
                         [ Html.label
-                            [ Html.Attributes.for name
+                            [ Html.Attributes.for (nodeName ++ name)
                             , Html.Attributes.style "font-size" "10px"
+                            , Html.Attributes.style "display" "block"
                             ]
                             [ Html.text name ]
                         , Html.input
                             [ Html.Attributes.type_ "number"
-                            , Html.Attributes.id name
-                            , Html.Attributes.style "height" "10px"
+                            , Html.Attributes.id (nodeName ++ name)
+                            , Html.Attributes.style "height" "12px"
                             , Html.Attributes.style "width" "90%"
-                            , Html.Attributes.style "margin-top" "-5px"
+                            , Html.Attributes.style "display" "block"
                             , Html.Attributes.value (String.fromFloat n)
+                            , Html.Attributes.readonly (state.permission /= Write)
                             ]
                             []
                         ]
@@ -774,7 +796,7 @@ drawNodeElement node =
             , stroke <| Paint <| Color.black
             , strokeWidth 1
             ]
-            [ title [] [ Html.text node.label.value.processor.name ]
+            [ title [] [ Html.text nodeName ]
             ]
          , rect
             -- Mouse click area
@@ -822,8 +844,12 @@ drawNodeElement node =
                     , TypedSvg.Attributes.InPx.y (top + 36)
                     , Html.Attributes.style "display" "flex"
                     , Html.Attributes.style "flex-direction" "column"
+                    , Html.Attributes.style "padding-top" "5px"
                     ]
-                    (List.map showState (Dict.toList node.label.value.processor.state))
+                    (List.map
+                        showState
+                        (Dict.toList node.label.value.processor.state)
+                    )
                ]
         )
 
