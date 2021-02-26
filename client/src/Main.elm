@@ -268,10 +268,6 @@ fromResponse model response =
                     ( model, Cmd.none )
 
         ( [ "graph", "yaml" ], [ yaml ] ) ->
-            let
-                _ =
-                    Debug.log "GRAPH YAML" yaml
-            in
             ( guiLoadGraph model yaml, Cmd.none )
 
         ( [ "resources", "list" ], resources ) ->
