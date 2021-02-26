@@ -10,7 +10,6 @@ module FalconGraph exposing
 
 import Basics.Extra exposing (uncurry)
 import Color
-import Coordinate as Crd exposing (Coordinate)
 import Dict
 import FalconProcessor
     exposing
@@ -30,6 +29,7 @@ import Html.Attributes
 import Html.Events.Extra.Mouse as Mouse
 import Html.Events.Extra.Wheel as Wheel
 import List.Extra as ListE
+import Math.Vector2 as Crd exposing (Vec2, vec2)
 import Monocle.Lens as Lens exposing (Lens)
 import Path.LowLevel as SvgPath
 import TypedSvg
@@ -101,15 +101,15 @@ type alias GraphImpl =
 
 
 type ViewElement
-    = ViewNode Int Coordinate
-    | Canvas Coordinate
+    = ViewNode Int Vec2
+    | Canvas Vec2
 
 
 type alias FalconGraph =
     { graph : GraphImpl
     , selected : Maybe ViewElement
-    , viewPort : Coordinate
-    , viewPortOffset : Coordinate
+    , viewPort : Vec2
+    , viewPortOffset : Vec2
     , scale : Float
     }
 
@@ -124,8 +124,8 @@ type alias Link =
 
 type GraphMsg
     = DragStart ViewElement
-    | DragAt Coordinate
-    | DragEnd Coordinate
+    | DragAt Vec2
+    | DragEnd Vec2
     | ZoomIn
     | ZoomOut
 
@@ -154,7 +154,10 @@ loadGraph yaml =
     in
     Yaml.fromString decodeFalconGraph yaml
         |> Result.mapError errorMessage
-        |> Result.map (\graph -> FalconGraph graph Nothing (Coordinate 608 801) (Coordinate 0 0) 1.0)
+        |> Result.map
+            (\graph ->
+                FalconGraph graph Nothing (vec2 608 801) (vec2 0 0) 1.0
+            )
 
 
 saveGraph : FalconGraph -> String
@@ -200,15 +203,15 @@ drawGraph viewHeight graph =
 
         dragStartHandler : Mouse.Event -> GraphMsg
         dragStartHandler evt =
-            DragStart (Canvas << uncurry Coordinate <| evt.offsetPos)
+            DragStart (Canvas << uncurry vec2 <| evt.offsetPos)
 
         dragHandler : Mouse.Event -> GraphMsg
         dragHandler evt =
-            DragAt (uncurry Coordinate <| evt.offsetPos)
+            DragAt (uncurry vec2 <| evt.offsetPos)
 
         dragEndHandler : Mouse.Event -> GraphMsg
         dragEndHandler evt =
-            DragEnd (uncurry Coordinate <| evt.offsetPos)
+            DragEnd (uncurry vec2 <| evt.offsetPos)
 
         wheelHandler : Wheel.Event -> GraphMsg
         wheelHandler evt =
@@ -224,9 +227,9 @@ drawGraph viewHeight graph =
         , Html.Attributes.style "width" "100%"
         , Html.Attributes.id "graph-view"
         , TypedSvg.Attributes.viewBox
-            graph.viewPortOffset.x
-            graph.viewPortOffset.y
-            (graph.viewPort.x * graph.scale)
+            (Crd.getX graph.viewPortOffset)
+            (Crd.getY graph.viewPortOffset)
+            (Crd.getX graph.viewPort * graph.scale)
             ((toFloat viewHeight - 40) * graph.scale)
         , Mouse.onDown dragStartHandler
         , Mouse.onMove dragHandler
@@ -245,9 +248,9 @@ drawGraph viewHeight graph =
 resize : Float -> Float -> FalconGraph -> FalconGraph
 resize width height graph =
     let
-        resized : Coordinate
+        resized : Vec2
         resized =
-            Coordinate width graph.viewPort.y
+            vec2 width <| Crd.getY graph.viewPort
     in
     { graph | viewPort = resized }
 
@@ -269,7 +272,7 @@ update msg graph =
                         | graph =
                             moveNode
                                 nodeId
-                                (Crd.diff position coord
+                                (Crd.sub position coord
                                     |> Crd.add
                                         (Crd.scale (1 / graph.scale) graph.viewPortOffset)
                                     |> Crd.scale graph.scale
@@ -293,7 +296,7 @@ update msg graph =
                         | graph =
                             moveNode
                                 nodeId
-                                (Crd.diff position coord
+                                (Crd.sub position coord
                                     |> Crd.add (Crd.scale (1 / graph.scale) graph.viewPortOffset)
                                     |> Crd.scale graph.scale
                                 )
@@ -321,7 +324,7 @@ update msg graph =
 -- HELPERS
 
 
-moveNode : Int -> Coordinate -> GraphImpl -> GraphImpl
+moveNode : Int -> Vec2 -> GraphImpl -> GraphImpl
 moveNode nodeId position graph =
     let
         node : Lens (NodeContext Entity ( FalconConnector, FalconConnector )) (Node Entity)
@@ -352,7 +355,7 @@ moveNode nodeId position graph =
         mover ctx =
             Lens.modify
                 (Lens.compose node label)
-                (\crd -> { crd | x = position.x, y = position.y })
+                (\crd -> { crd | x = Crd.getX position, y = Crd.getY position })
                 ctx
     in
     Graph.update nodeId (Maybe.map mover) graph
@@ -623,17 +626,17 @@ encodeOptions opts =
 drawLinkElement : GraphImpl -> Edge ( FalconConnector, FalconConnector ) -> Svg msg
 drawLinkElement graph edge =
     let
-        coordinate : Entity -> Coordinate
+        coordinate : Entity -> Vec2
         coordinate e =
-            Coordinate e.x e.y
+            vec2 e.x e.y
 
-        source : Coordinate
+        source : Vec2
         source =
             Graph.get edge.from graph
                 |> Maybe.map (coordinate << .label << .node)
-                |> Maybe.withDefault (Coordinate 0.0 0.0)
+                |> Maybe.withDefault (vec2 0.0 0.0)
 
-        target : Coordinate
+        target : Vec2
         target =
             let
                 tgtNode : Maybe Entity
@@ -643,55 +646,59 @@ drawLinkElement graph edge =
 
                 target_ =
                     Maybe.map coordinate tgtNode
-                        |> Maybe.withDefault (Coordinate 0.0 0.0)
+                        |> Maybe.withDefault (vec2 0.0 0.0)
 
                 nodeDimensions : ( Float, Float )
                 nodeDimensions =
                     Maybe.map (\node -> ( node.value.height / 2, node.value.width / 2 )) tgtNode
                         |> Maybe.withDefault ( 0, 0 )
+
+                diff : Vec2
+                diff =
+                    Crd.sub target_ source
             in
             case
-                ( abs (target_.y - source.y) < abs (target_.x - source.x)
-                , source.y > target_.y
+                ( abs (Crd.getY diff) < abs (Crd.getX diff)
+                , Crd.getY source > Crd.getY target_
                 )
             of
                 ( False, True ) ->
-                    Coordinate
-                        target_.x
-                        (target_.y + Tuple.first nodeDimensions)
+                    vec2
+                        (Crd.getX target_)
+                        (Crd.getY target_ + Tuple.first nodeDimensions)
 
                 ( False, False ) ->
-                    Coordinate
-                        target_.x
-                        (target_.y - Tuple.first nodeDimensions)
+                    vec2
+                        (Crd.getX target_)
+                        (Crd.getY target_ - Tuple.first nodeDimensions)
 
                 ( True, False ) ->
-                    Coordinate
-                        (if target_.x > source.x then
-                            target_.x - Tuple.second nodeDimensions
+                    vec2
+                        (if Crd.getX target_ > Crd.getX source then
+                            Crd.getX target_ - Tuple.second nodeDimensions
 
                          else
-                            target_.x + Tuple.second nodeDimensions
+                            Crd.getX target_ + Tuple.second nodeDimensions
                         )
-                        (target_.y - Tuple.first nodeDimensions)
+                        (Crd.getY target_ - Tuple.first nodeDimensions)
 
                 ( True, True ) ->
-                    Coordinate
-                        (if target_.x > source.x then
-                            target_.x - Tuple.second nodeDimensions
+                    vec2
+                        (if Crd.getX target_ > Crd.getX source then
+                            Crd.getX target_ - Tuple.second nodeDimensions
 
                          else
-                            target_.x + Tuple.second nodeDimensions
+                            Crd.getX target_ + Tuple.second nodeDimensions
                         )
-                        (target_.y + Tuple.first nodeDimensions)
+                        (Crd.getY target_ + Tuple.first nodeDimensions)
     in
     line
         [ strokeWidth 3
         , stroke <| Paint Color.blue
-        , x1 source.x
-        , y1 source.y
-        , x2 target.x
-        , y2 target.y
+        , x1 <| Crd.getX source
+        , y1 <| Crd.getY source
+        , x2 <| Crd.getX target
+        , y2 <| Crd.getY target
         , markerEnd "url(#arrow)"
         ]
         []
@@ -776,7 +783,13 @@ drawNodeElement node =
             , TypedSvg.Attributes.InPx.x (left + 10)
             , TypedSvg.Attributes.InPx.y (top + 0.5)
             , TypedSvg.Attributes.fill <| Paint Color.grey
-            , Mouse.onDown (\evt -> DragStart (ViewNode node.id <| uncurry Coordinate evt.offsetPos))
+            , Mouse.onDown
+                (\evt ->
+                    DragStart
+                        (ViewNode node.id <|
+                            uncurry vec2 evt.offsetPos
+                        )
+                )
             ]
             []
          , line
@@ -815,29 +828,14 @@ drawNodeElement node =
         )
 
 
-coordinateMove : Float -> Coordinate -> Coordinate -> Coordinate -> Coordinate
+coordinateMove : Float -> Vec2 -> Vec2 -> Vec2 -> Vec2
 coordinateMove scale toMove start end =
-    let
-        delta : Coordinate
-        delta =
-            Crd.diff start end |> Crd.scale scale
-    in
-    Crd.add toMove delta
-
-
-coordinateAdd : Float -> Coordinate -> Coordinate -> Coordinate
-coordinateAdd scale a b =
-    Crd.add a b
+    Crd.sub start end
         |> Crd.scale scale
+        |> Crd.add toMove
 
 
-coordinateDifference : Float -> Coordinate -> Coordinate -> Coordinate
-coordinateDifference scale a b =
-    Crd.diff a b
-        |> Crd.scale scale
-
-
-mouseToCanvas : Float -> Coordinate -> Coordinate -> Coordinate
+mouseToCanvas : Float -> Vec2 -> Vec2 -> Vec2
 mouseToCanvas scale offset mouse =
     Crd.add mouse offset
         |> Crd.scale scale
@@ -854,16 +852,16 @@ mouseOffset graph ve =
                 offset =
                     Maybe.map
                         (\ctx ->
-                            Crd.diff
+                            Crd.sub
                                 (mouseToCanvas
                                     graph.scale
                                     (Crd.scale (1 / graph.scale) graph.viewPortOffset)
                                     mouse
                                 )
-                                (Coordinate ctx.node.label.x ctx.node.label.y)
+                                (vec2 ctx.node.label.x ctx.node.label.y)
                                 |> Crd.scale (1 / graph.scale)
                         )
                         (Graph.get id graph.graph)
-                        |> Maybe.withDefault (Coordinate 0.0 0.0)
+                        |> Maybe.withDefault (vec2 0.0 0.0)
             in
             ViewNode id offset
