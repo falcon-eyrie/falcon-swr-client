@@ -10,6 +10,7 @@ module FalconGraph exposing
 
 import Basics.Extra exposing (uncurry)
 import Color
+import Coordinate as Crd exposing (Coordinate)
 import Dict
 import FalconProcessor
     exposing
@@ -31,7 +32,18 @@ import Html.Events.Extra.Wheel as Wheel
 import List.Extra as ListE
 import Monocle.Lens as Lens exposing (Lens)
 import Path.LowLevel as SvgPath
-import TypedSvg exposing (defs, g, line, marker, path, rect, svg, text_, title)
+import TypedSvg
+    exposing
+        ( defs
+        , g
+        , line
+        , marker
+        , path
+        , rect
+        , svg
+        , text_
+        , title
+        )
 import TypedSvg.Attributes
     exposing
         ( class
@@ -58,7 +70,7 @@ import TypedSvg.Attributes.InPx
         , y1
         , y2
         )
-import TypedSvg.Core exposing (Svg)
+import TypedSvg.Core exposing (Svg, foreignObject)
 import TypedSvg.Types
     exposing
         ( AnchorAlignment(..)
@@ -107,12 +119,6 @@ type alias Link =
     , target : Int
     , distance : Float
     , strength : Maybe Float
-    }
-
-
-type alias Coordinate =
-    { x : Float
-    , y : Float
     }
 
 
@@ -251,7 +257,7 @@ update msg graph =
     case msg of
         DragStart viewElement ->
             if graph.selected == Nothing then
-                { graph | selected = Just viewElement }
+                { graph | selected = Just <| mouseOffset graph viewElement }
 
             else
                 graph
@@ -263,7 +269,11 @@ update msg graph =
                         | graph =
                             moveNode
                                 nodeId
-                                (coordinateAdd graph.scale position <| scaleCoordinate (1 / graph.scale) graph.viewPortOffset)
+                                (Crd.diff position coord
+                                    |> Crd.add
+                                        (Crd.scale (1 / graph.scale) graph.viewPortOffset)
+                                    |> Crd.scale graph.scale
+                                )
                                 graph.graph
                     }
 
@@ -283,7 +293,10 @@ update msg graph =
                         | graph =
                             moveNode
                                 nodeId
-                                (coordinateAdd graph.scale position <| scaleCoordinate (1 / graph.scale) graph.viewPortOffset)
+                                (Crd.diff position coord
+                                    |> Crd.add (Crd.scale (1 / graph.scale) graph.viewPortOffset)
+                                    |> Crd.scale graph.scale
+                                )
                                 graph.graph
                         , selected = Nothing
                     }
@@ -387,15 +400,6 @@ makeGraph processors connectors =
             , Force.manyBodyStrength -240 <| List.range 0 (List.length processors)
             , Force.center 250 400 -- TODO: These should be dynamic on the window size
             ]
-
-        _ =
-            Debug.log "processors" processors
-
-        _ =
-            Debug.log "links" edges
-
-        _ =
-            Debug.log "connectors" connectors
     in
     Graph.fromNodesAndEdges
         (processors
@@ -403,7 +407,7 @@ makeGraph processors connectors =
                 (\processor ->
                     { processor = processor
                     , width = nodeWidth
-                    , height = nodeHeight
+                    , height = nodeHeight + (toFloat (Dict.size processor.state) * 10)
                     }
                 )
             |> List.indexedMap Force.entity
@@ -450,7 +454,7 @@ decodeConnections =
         parse s =
             case endPoints s of
                 Just connectors ->
-                    Yaml.succeed <| Debug.log "connectors" connectors
+                    Yaml.succeed connectors
 
                 _ ->
                     Yaml.fail ("Cannot determine connections from '" ++ s ++ "'")
@@ -707,9 +711,52 @@ drawNodeElement node =
         width : Float
         width =
             node.label.value.width
+
+        showState : ( String, State ) -> Html msg
+        showState ( name, state ) =
+            case state.value of
+                Boolean b ->
+                    Html.div
+                        [ Html.Attributes.style "margin-top" "-5px"
+                        , Html.Attributes.style "width" (String.fromFloat width ++ "px")
+                        ]
+                        [ Html.input
+                            [ Html.Attributes.type_ "checkbox"
+                            , Html.Attributes.checked b
+                            , Html.Attributes.id name
+                            , Html.Attributes.style "height" "8px"
+                            ]
+                            []
+                        , Html.label
+                            [ Html.Attributes.for name
+                            , Html.Attributes.style "font-size" "10px"
+                            ]
+                            [ Html.text name ]
+                        ]
+
+                Number n ->
+                    Html.div
+                        [ Html.Attributes.style "margin-top" "-5px"
+                        , Html.Attributes.style "width" (String.fromFloat width ++ "px")
+                        ]
+                        [ Html.label
+                            [ Html.Attributes.for name
+                            , Html.Attributes.style "font-size" "10px"
+                            ]
+                            [ Html.text name ]
+                        , Html.input
+                            [ Html.Attributes.type_ "number"
+                            , Html.Attributes.id name
+                            , Html.Attributes.style "height" "10px"
+                            , Html.Attributes.style "width" "90%"
+                            , Html.Attributes.style "margin-top" "-5px"
+                            , Html.Attributes.value (String.fromFloat n)
+                            ]
+                            []
+                        ]
     in
     g []
-        [ rect
+        ([ rect
             -- Main node body
             [ TypedSvg.Attributes.InPx.width width
             , TypedSvg.Attributes.InPx.height node.label.value.height
@@ -722,7 +769,7 @@ drawNodeElement node =
             ]
             [ title [] [ Html.text node.label.value.processor.name ]
             ]
-        , rect
+         , rect
             -- Mouse click area
             [ TypedSvg.Attributes.InPx.width (width - 20)
             , TypedSvg.Attributes.InPx.height 10
@@ -732,7 +779,7 @@ drawNodeElement node =
             , Mouse.onDown (\evt -> DragStart (ViewNode node.id <| uncurry Coordinate evt.offsetPos))
             ]
             []
-        , line
+         , line
             [ x1 left
             , y1 (top + 11)
             , x2 (left + width)
@@ -740,20 +787,32 @@ drawNodeElement node =
             , stroke <| Paint Color.black
             ]
             []
-        , text_
+         , text_
             [ TypedSvg.Attributes.InPx.x (left + 3)
             , TypedSvg.Attributes.InPx.y (top + 22)
             , fontSize (Px 10)
             ]
             [ TypedSvg.Core.text node.label.value.processor.name ]
-        , text_
+         , text_
             [ TypedSvg.Attributes.InPx.x (left + 3)
             , TypedSvg.Attributes.InPx.y (top + 34)
             , fontSize (Px 10)
             , TypedSvg.Attributes.fontWeight FontWeightBold
             ]
             [ TypedSvg.Core.text node.label.value.processor.class ]
-        ]
+         ]
+            -- Options
+            ++ [ foreignObject
+                    [ TypedSvg.Attributes.InPx.width (width - 4)
+                    , TypedSvg.Attributes.InPx.height (node.label.value.height - 36)
+                    , TypedSvg.Attributes.InPx.x (left + 2)
+                    , TypedSvg.Attributes.InPx.y (top + 36)
+                    , Html.Attributes.style "display" "flex"
+                    , Html.Attributes.style "flex-direction" "column"
+                    ]
+                    (List.map showState (Dict.toList node.label.value.processor.state))
+               ]
+        )
 
 
 coordinateMove : Float -> Coordinate -> Coordinate -> Coordinate -> Coordinate
@@ -761,17 +820,50 @@ coordinateMove scale toMove start end =
     let
         delta : Coordinate
         delta =
-            Coordinate (scale * (start.x - end.x)) (scale * (start.y - end.y))
+            Crd.diff start end |> Crd.scale scale
     in
-    Coordinate (toMove.x + delta.x) (toMove.y + delta.y)
+    Crd.add toMove delta
 
 
 coordinateAdd : Float -> Coordinate -> Coordinate -> Coordinate
 coordinateAdd scale a b =
-    Coordinate (a.x + b.x) (a.y + b.y)
-        |> scaleCoordinate scale
+    Crd.add a b
+        |> Crd.scale scale
 
 
-scaleCoordinate : Float -> Coordinate -> Coordinate
-scaleCoordinate scale coord =
-    Coordinate (scale * coord.x) (scale * coord.y)
+coordinateDifference : Float -> Coordinate -> Coordinate -> Coordinate
+coordinateDifference scale a b =
+    Crd.diff a b
+        |> Crd.scale scale
+
+
+mouseToCanvas : Float -> Coordinate -> Coordinate -> Coordinate
+mouseToCanvas scale offset mouse =
+    Crd.add mouse offset
+        |> Crd.scale scale
+
+
+mouseOffset : FalconGraph -> ViewElement -> ViewElement
+mouseOffset graph ve =
+    case ve of
+        Canvas c ->
+            Canvas c
+
+        ViewNode id mouse ->
+            let
+                offset =
+                    Maybe.map
+                        (\ctx ->
+                            Crd.diff
+                                (mouseToCanvas
+                                    graph.scale
+                                    (Crd.scale (1 / graph.scale) graph.viewPortOffset)
+                                    mouse
+                                )
+                                (Coordinate ctx.node.label.x ctx.node.label.y)
+                                |> Crd.scale (1 / graph.scale)
+                        )
+                        (Graph.get id graph.graph)
+                        |> Maybe.withDefault (Coordinate 0.0 0.0)
+            in
+            ViewNode id offset
