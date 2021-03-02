@@ -46,7 +46,7 @@ const connection: Client.ClientConnection = Client.connectToBridge(
 );
 
 app.ports.sendMessage.subscribe((message: string[]) => {
-    Client.sendMessage(connection, message);
+    Client.sendMessage(connection, JSON.stringify(message));
 });
 
 window.addEventListener('resize', () => {

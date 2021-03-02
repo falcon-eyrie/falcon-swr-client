@@ -104,9 +104,14 @@ export const uiMessage = (element: string, x: number, y: number, width: number, 
 };
 
 export type ClientConnection = {
+    url: string;
     socket: WebSocket;
+    timeout: number;
     pingTimeout?: number;
     heartbeatTimer?: number;
+    id: number;
+    onmessage: MessageHandler;
+    onerror: ErrorHandler;
 };
 
 const heartbeat = (connection: ClientConnection): void => {
@@ -120,9 +125,59 @@ const heartbeat = (connection: ClientConnection): void => {
 
 const ping = (connection: ClientConnection) => {
     if (connection.socket.readyState === connection.socket.OPEN) {
-        connection.socket.send(JSON.stringify({ category: 'ping' }));
+        sendMessage(connection, JSON.stringify({ category: 'ping' }));
         heartbeat(connection);
     }
+};
+
+const setupSocket = (connection: ClientConnection): ClientConnection => {
+    const reconnect = () => {
+        console.info('Trying to re-establish connection...');
+        connection.socket = new WebSocket(connection.url);
+        setupSocket(connection);
+    };
+
+    const handleOpen = () => {
+        console.info('Connected to the bridge');
+        connection.heartbeatTimer = setInterval(ping, FALCON_BRIDGE_HEARTBEAT, connection);
+        ping(connection);
+    };
+
+    const handleMessage = (event: WebSocketEventMap['message']) => {
+        const data = JSON.parse(event.data);
+        const message: FalconMessage | string = messageDecoder(data);
+        console.log('Message:', JSON.stringify(message), data);
+        if (typeof message === 'string') {
+            connection.onerror(message, true);
+        } else if (message.type === 'pong') {
+            clearTimeout(connection.pingTimeout);
+            connection.onmessage(statusMessage('Bridge', true, ''));
+        } else {
+            connection.onmessage(message);
+        }
+    };
+
+    const handleError = () => {
+        connection.socket.close();
+        connection.onerror('disconnected', false);
+    };
+
+    const handleClose = () => {
+        clearInterval(connection.heartbeatTimer);
+        clearTimeout(connection.pingTimeout);
+
+        console.info('[WS CLOSED]');
+        setTimeout(() => {
+            reconnect();
+        }, connection.timeout);
+    };
+
+    connection.socket.addEventListener('open', handleOpen);
+    connection.socket.addEventListener('close', handleClose);
+    connection.socket.addEventListener('error', handleError);
+    connection.socket.addEventListener('message', handleMessage);
+
+    return connection;
 };
 
 export const connectToBridge = (
@@ -131,47 +186,19 @@ export const connectToBridge = (
     onmessage: MessageHandler,
     onerror: ErrorHandler,
 ): ClientConnection => {
-    let connection: ClientConnection = {
+    const connection: ClientConnection = {
+        url,
         socket: new WebSocket(url),
+        timeout,
         pingTimeout: undefined,
         heartbeatTimer: undefined,
+        reconnectTimer: undefined,
+        id: Math.random(),
+        onmessage,
+        onerror,
     };
 
-    connection.socket.addEventListener('open', () => {
-        connection.heartbeatTimer = setInterval(ping, FALCON_BRIDGE_HEARTBEAT, connection);
-        ping(connection);
-    });
-
-    connection.socket.addEventListener('close', () => {
-        clearInterval(connection.heartbeatTimer);
-        clearTimeout(connection.pingTimeout);
-        console.info('[WS CLOSED]');
-        setTimeout(() => {
-            connection = connectToBridge(url, timeout, onmessage, onerror);
-        }, timeout);
-    });
-
-    connection.socket.addEventListener('error', () => {
-        connection.socket.close();
-
-        onerror('disconnected', false);
-    });
-
-    connection.socket.addEventListener('message', (event: WebSocketEventMap['message']) => {
-        const data = JSON.parse(event.data);
-        const message: FalconMessage | string = messageDecoder(data);
-        console.log('Message:', JSON.stringify(message), data);
-        if (typeof message === 'string') {
-            onerror(message, true);
-        } else if (message.type === 'pong') {
-            clearTimeout(connection.pingTimeout);
-            onmessage(statusMessage('Bridge', true, ''));
-        } else {
-            onmessage(message);
-        }
-    });
-
-    return connection;
+    return setupSocket(connection);
 };
 
 // TODO: actual typing on `data`
@@ -204,11 +231,25 @@ const messageDecoder = (data: unknown): FalconMessage | string => {
     return 'Cannot decode message: key category does not exist';
 };
 
-export const sendMessage = (client: ClientConnection, message: string[]): void => {
+/**
+ * A buffer for temporarily storing messages that could not be sent.
+ */
+const messageBuffer: Array<string> = [];
+
+export const sendMessage = (client: ClientConnection, message: string): void => {
     if (client.socket.readyState === WebSocket.OPEN) {
-        console.log(`Sending message to bridge: ${JSON.stringify(message)}`);
-        client.socket.send(JSON.stringify(message));
+        while (messageBuffer.length) {
+            const oldMessage: string | undefined = messageBuffer.shift();
+            if (oldMessage !== undefined) {
+                console.log('Sending buffered message to bridge: ', oldMessage);
+                client.socket.send(oldMessage);
+            }
+        }
+
+        console.log(`Sending message to bridge: ${message}`, client.id);
+        client.socket.send(message);
     } else {
-        console.error('Dropping a message:', message);
+        messageBuffer.push(message);
+        console.error('Buffering a message:', message, client.socket.readyState, client.id);
     }
 };
