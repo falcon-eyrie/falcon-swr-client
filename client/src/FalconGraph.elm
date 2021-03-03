@@ -21,13 +21,16 @@ import FalconProcessor
         , parseConnector
         , parseProcessor
         , saveConnector
+        , updateState
         )
 import Force
 import Graph exposing (Edge, Graph, Node, NodeContext)
-import Html exposing (Html)
+import Html exposing (Html, input)
 import Html.Attributes
+import Html.Events exposing (on, onCheck)
 import Html.Events.Extra.Mouse as Mouse
 import Html.Events.Extra.Wheel as Wheel
+import Json.Decode as Json
 import List.Extra as ListE
 import Math.Vector2 as Crd exposing (Vec2, vec2)
 import Monocle.Lens as Lens exposing (Lens)
@@ -39,6 +42,7 @@ import TypedSvg
         , line
         , marker
         , path
+        , pattern
         , rect
         , svg
         , text_
@@ -48,17 +52,13 @@ import TypedSvg.Attributes
     exposing
         ( class
         , d
-        , dy
         , fontSize
         , id
         , markerEnd
-        , markerUnits
         , orient
         , refX
         , refY
         , stroke
-        , textAnchor
-        , transform
         )
 import TypedSvg.Attributes.InPx
     exposing
@@ -74,12 +74,12 @@ import TypedSvg.Core exposing (Svg, foreignObject)
 import TypedSvg.Types
     exposing
         ( AnchorAlignment(..)
+        , CoordinateSystem(..)
         , FontWeight(..)
         , Length(..)
         , MarkerCoordinateSystem(..)
         , Paint(..)
         , Transform(..)
-        , em
         )
 import Yaml.Decode as Yaml
 import Yaml.Encode as Encode
@@ -128,6 +128,7 @@ type GraphMsg
     | DragEnd Vec2
     | ZoomIn
     | ZoomOut
+    | StateChange Int String State
 
 
 nodeWidth : Float
@@ -168,9 +169,29 @@ saveGraph graph =
 drawGraph : Int -> FalconGraph -> Html GraphMsg
 drawGraph viewHeight graph =
     let
+        selected : Maybe ( Int, Node Entity )
+        selected =
+            Maybe.andThen
+                (\el ->
+                    case el of
+                        ViewNode id _ ->
+                            Graph.get id graph.graph
+                                |> Maybe.map (Tuple.pair id << .node)
+
+                        _ ->
+                            Nothing
+                )
+                graph.selected
+
+        -- Draw the "selected" node last (top)
         nodes : List (Node Entity)
         nodes =
-            Graph.nodes graph.graph
+            case selected of
+                Nothing ->
+                    Graph.nodes graph.graph
+
+                Just ( id, node ) ->
+                    List.filter (\n -> n.id /= id) (Graph.nodes graph.graph) ++ [ node ]
 
         arrowHead : List SvgPath.SubPath
         arrowHead =
@@ -182,8 +203,18 @@ drawGraph viewHeight graph =
               }
             ]
 
-        defineArrow : Svg msg
-        defineArrow =
+        grid : List SvgPath.SubPath
+        grid =
+            [ { moveto = SvgPath.MoveTo SvgPath.Absolute ( 0, 0 )
+              , drawtos =
+                    [ SvgPath.LineTo SvgPath.Absolute [ ( 60, 0 ), ( 60, 60 ), ( 0, 60 ) ]
+                    , SvgPath.ClosePath
+                    ]
+              }
+            ]
+
+        definitions : Svg msg
+        definitions =
             defs []
                 [ marker
                     [ id "arrow"
@@ -199,6 +230,20 @@ drawGraph viewHeight graph =
                         ]
                         []
                     ]
+                , pattern
+                    [ id "grid"
+                    , TypedSvg.Attributes.InPx.width 60
+                    , TypedSvg.Attributes.InPx.height 60
+                    , TypedSvg.Attributes.patternUnits CoordinateSystemUserSpaceOnUse
+                    ]
+                    [ path
+                        [ d (SvgPath.toString grid)
+                        , TypedSvg.Attributes.stroke <| Paint Color.grey
+                        , TypedSvg.Attributes.InPx.strokeWidth 1
+                        , TypedSvg.Attributes.fill <| Paint Color.white
+                        ]
+                        []
+                    ]
                 ]
 
         dragStartHandler : Mouse.Event -> GraphMsg
@@ -207,15 +252,15 @@ drawGraph viewHeight graph =
 
         dragHandler : Mouse.Event -> GraphMsg
         dragHandler evt =
-            DragAt (uncurry vec2 <| evt.offsetPos)
+            DragAt (uncurry vec2 evt.offsetPos)
 
         dragEndHandler : Mouse.Event -> GraphMsg
         dragEndHandler evt =
-            DragEnd (uncurry vec2 <| evt.offsetPos)
+            DragEnd (uncurry vec2 evt.offsetPos)
 
         wheelHandler : Wheel.Event -> GraphMsg
         wheelHandler evt =
-            if evt.deltaY > 0 then
+            if evt.deltaY < 0 then
                 ZoomOut
 
             else
@@ -231,15 +276,30 @@ drawGraph viewHeight graph =
             (Crd.getY graph.viewPortOffset)
             (Crd.getX graph.viewPort * graph.scale)
             ((toFloat viewHeight - 40) * graph.scale)
-        , Mouse.onDown dragStartHandler
-        , Mouse.onMove dragHandler
-        , Mouse.onUp dragEndHandler
-        , Wheel.onWheel wheelHandler
         ]
-        [ defineArrow
+        [ definitions
+
+        -- Background
+        , rect
+            [ TypedSvg.Attributes.InPx.width 20000
+            , TypedSvg.Attributes.InPx.height 20000
+            , TypedSvg.Attributes.InPx.x -10000
+            , TypedSvg.Attributes.InPx.y -10000
+            , TypedSvg.Attributes.fill <| Reference "grid"
+            , TypedSvg.Attributes.pointerEvents "all"
+            , Mouse.onDown dragStartHandler
+            , Mouse.onMove dragHandler
+            , Mouse.onUp dragEndHandler
+            , Wheel.onWheel wheelHandler
+            ]
+            []
+
+        -- Connections
         , g [ class [ "links" ] ] <|
             List.map (drawLinkElement graph.graph) <|
                 Graph.edges graph.graph
+
+        -- Processors
         , g [ class [ "nodes" ] ] <|
             List.map drawNodeElement nodes
         ]
@@ -319,46 +379,89 @@ update msg graph =
         ZoomOut ->
             { graph | scale = graph.scale - 0.1 }
 
+        StateChange nodeId stateName state ->
+            let
+                _ =
+                    Debug.log "StateChange" msg
+            in
+            { graph | graph = changeState nodeId stateName state graph.graph }
+
 
 
 -- HELPERS
 
 
+nodeLens : Lens (NodeContext Entity ( FalconConnector, FalconConnector )) (Node Entity)
+nodeLens =
+    let
+        get a =
+            a.node
+
+        set n a =
+            { a | node = n }
+    in
+    Lens get set
+
+
+labelLens : Lens (Node Entity) Entity
+labelLens =
+    let
+        get a =
+            a.label
+
+        set l a =
+            { a | label = l }
+    in
+    Lens get set
+
+
+processorLens : Lens Entity FalconProcessor
+processorLens =
+    let
+        get a =
+            a.value.processor
+
+        set n a =
+            let
+                val =
+                    a.value
+
+                newVal =
+                    { val | processor = n }
+            in
+            { a | value = newVal }
+    in
+    Lens get set
+
+
 moveNode : Int -> Vec2 -> GraphImpl -> GraphImpl
 moveNode nodeId position graph =
     let
-        node : Lens (NodeContext Entity ( FalconConnector, FalconConnector )) (Node Entity)
-        node =
-            let
-                get a =
-                    a.node
-
-                set n a =
-                    { a | node = n }
-            in
-            Lens get set
-
-        label : Lens (Node Entity) Entity
-        label =
-            let
-                get a =
-                    a.label
-
-                set l a =
-                    { a | label = l }
-            in
-            Lens get set
-
         mover :
             NodeContext Entity ( FalconConnector, FalconConnector )
             -> NodeContext Entity ( FalconConnector, FalconConnector )
         mover ctx =
             Lens.modify
-                (Lens.compose node label)
+                (Lens.compose nodeLens labelLens)
                 (\crd -> { crd | x = Crd.getX position, y = Crd.getY position })
                 ctx
     in
     Graph.update nodeId (Maybe.map mover) graph
+
+
+changeState : Int -> String -> State -> GraphImpl -> GraphImpl
+changeState nodeId name state graph =
+    let
+        changer :
+            NodeContext Entity ( FalconConnector, FalconConnector )
+            -> NodeContext Entity ( FalconConnector, FalconConnector )
+        changer ctx =
+            Lens.modify
+                (Lens.compose nodeLens (Lens.compose labelLens processorLens))
+                (updateState name state)
+                ctx
+    in
+    Graph.update nodeId (Maybe.map changer) graph
 
 
 makeGraph : List FalconProcessor -> List ( FalconConnector, FalconConnector ) -> GraphImpl
@@ -719,6 +822,61 @@ drawLinkElement graph edge =
         []
 
 
+handleInput : Int -> String -> State -> String -> GraphMsg
+handleInput nodeId name state input =
+    let
+        newState : State
+        newState =
+            case state.value of
+                Boolean _ ->
+                    state
+
+                Number old ->
+                    State
+                        (Number
+                            (String.toFloat input
+                                |> Maybe.withDefault old
+                            )
+                        )
+                        state.permission
+
+        _ =
+            Debug.log "number input" ( state, input, newState )
+    in
+    StateChange nodeId name newState
+
+
+handleChecked : Int -> String -> State -> Bool -> GraphMsg
+handleChecked nodeId name state checked =
+    let
+        newState : State
+        newState =
+            case state.value of
+                Boolean _ ->
+                    State (Boolean checked) state.permission
+
+                _ ->
+                    state
+    in
+    StateChange nodeId name newState
+
+
+handleChange : Int -> String -> State -> Json.Decoder GraphMsg
+handleChange nodeId name state =
+    let
+        toFloat value =
+            String.toFloat value
+                |> Maybe.withDefault 0
+                |> Json.succeed
+    in
+    Json.map (\val -> StateChange nodeId name (State (Number val) state.permission))
+        (Json.at
+            [ "target", "value" ]
+            Json.string
+            |> Json.andThen toFloat
+        )
+
+
 drawNodeElement : Node Entity -> Svg GraphMsg
 drawNodeElement node =
     let
@@ -738,7 +896,7 @@ drawNodeElement node =
         nodeName =
             node.label.value.processor.name
 
-        showState : ( String, State ) -> Html msg
+        showState : ( String, State ) -> Html GraphMsg
         showState ( name, state ) =
             case state.value of
                 Boolean b ->
@@ -751,7 +909,8 @@ drawNodeElement node =
                             , Html.Attributes.checked b
                             , Html.Attributes.id (nodeName ++ name)
                             , Html.Attributes.style "height" "8px"
-                            , Html.Attributes.readonly (state.permission /= Write)
+                            , Html.Attributes.disabled (state.permission /= Write)
+                            , onCheck (handleChecked node.id name state)
                             ]
                             []
                         , Html.label
@@ -779,7 +938,10 @@ drawNodeElement node =
                             , Html.Attributes.style "width" "90%"
                             , Html.Attributes.style "display" "block"
                             , Html.Attributes.value (String.fromFloat n)
-                            , Html.Attributes.readonly (state.permission /= Write)
+                            , Html.Attributes.disabled (state.permission /= Write)
+
+                            --, onInput (handleInput node.id name state)
+                            , on "change" (handleChange node.id name state)
                             ]
                             []
                         ]
@@ -793,6 +955,7 @@ drawNodeElement node =
             , TypedSvg.Attributes.InPx.x left
             , TypedSvg.Attributes.InPx.y top
             , TypedSvg.Attributes.fill <| Paint Color.red
+            , TypedSvg.Attributes.pointerEvents "none"
             , stroke <| Paint <| Color.black
             , strokeWidth 1
             ]
@@ -805,6 +968,7 @@ drawNodeElement node =
             , TypedSvg.Attributes.InPx.x (left + 10)
             , TypedSvg.Attributes.InPx.y (top + 0.5)
             , TypedSvg.Attributes.fill <| Paint Color.grey
+            , TypedSvg.Attributes.pointerEvents "visible"
             , Mouse.onDown
                 (\evt ->
                     DragStart
@@ -812,6 +976,8 @@ drawNodeElement node =
                             uncurry vec2 evt.offsetPos
                         )
                 )
+            , Mouse.onMove (\evt -> DragAt (uncurry vec2 evt.offsetPos))
+            , Mouse.onUp (\evt -> DragEnd (uncurry vec2 evt.offsetPos))
             ]
             []
          , line
@@ -837,20 +1003,25 @@ drawNodeElement node =
             [ TypedSvg.Core.text node.label.value.processor.class ]
          ]
             -- Options
-            ++ [ foreignObject
-                    [ TypedSvg.Attributes.InPx.width (width - 4)
-                    , TypedSvg.Attributes.InPx.height (node.label.value.height - 36)
-                    , TypedSvg.Attributes.InPx.x (left + 2)
-                    , TypedSvg.Attributes.InPx.y (top + 36)
-                    , Html.Attributes.style "display" "flex"
-                    , Html.Attributes.style "flex-direction" "column"
-                    , Html.Attributes.style "padding-top" "5px"
+            ++ (if Dict.size node.label.value.processor.state > 0 then
+                    [ foreignObject
+                        [ TypedSvg.Attributes.InPx.width (width - 4)
+                        , TypedSvg.Attributes.InPx.height (node.label.value.height - 36)
+                        , TypedSvg.Attributes.InPx.x (left + 2)
+                        , TypedSvg.Attributes.InPx.y (top + 36)
+                        , Html.Attributes.style "display" "flex"
+                        , Html.Attributes.style "flex-direction" "column"
+                        , Html.Attributes.style "padding-top" "5px"
+                        ]
+                        (List.map
+                            showState
+                            (Dict.toList node.label.value.processor.state)
+                        )
                     ]
-                    (List.map
-                        showState
-                        (Dict.toList node.label.value.processor.state)
-                    )
-               ]
+
+                else
+                    []
+               )
         )
 
 
@@ -869,6 +1040,18 @@ mouseToCanvas scale offset mouse =
 
 mouseOffset : FalconGraph -> ViewElement -> ViewElement
 mouseOffset graph ve =
+    let
+        offsetNode : Vec2 -> NodeContext Entity ( FalconConnector, FalconConnector ) -> Vec2
+        offsetNode mouse ctx =
+            Crd.sub
+                (mouseToCanvas
+                    graph.scale
+                    (Crd.scale (1 / graph.scale) graph.viewPortOffset)
+                    mouse
+                )
+                (vec2 ctx.node.label.x ctx.node.label.y)
+                |> Crd.scale (1 / graph.scale)
+    in
     case ve of
         Canvas c ->
             Canvas c
@@ -876,18 +1059,7 @@ mouseOffset graph ve =
         ViewNode id mouse ->
             let
                 offset =
-                    Maybe.map
-                        (\ctx ->
-                            Crd.sub
-                                (mouseToCanvas
-                                    graph.scale
-                                    (Crd.scale (1 / graph.scale) graph.viewPortOffset)
-                                    mouse
-                                )
-                                (vec2 ctx.node.label.x ctx.node.label.y)
-                                |> Crd.scale (1 / graph.scale)
-                        )
-                        (Graph.get id graph.graph)
+                    Maybe.map (offsetNode mouse) (Graph.get id graph.graph)
                         |> Maybe.withDefault (vec2 0.0 0.0)
             in
             ViewNode id offset

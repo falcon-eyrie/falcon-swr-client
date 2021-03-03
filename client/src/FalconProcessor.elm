@@ -1,7 +1,7 @@
 module FalconProcessor exposing
     ( FalconProcessor, FalconPort, FalconConnector
     , parseConnector, saveConnector
-    , State, StatePermission(..), StateType(..), parseProcessor
+    , State, StatePermission(..), StateType(..), parseProcessor, updateState
     )
 
 {-| Represent vertices and edges in a Falcon processing graph.
@@ -39,7 +39,6 @@ import Parser
         , getChompedString
         , int
         , loop
-        , map
         , oneOf
         , problem
         , run
@@ -171,6 +170,11 @@ parseProcessor name =
 
 
 -- HELPERS
+
+
+updateState : String -> State -> FalconProcessor -> FalconProcessor
+updateState name value proc =
+    { proc | state = Dict.update name (always (Just value)) proc.state }
 
 
 {-| Parser for connection endpoints.
