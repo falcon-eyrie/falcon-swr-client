@@ -131,7 +131,7 @@ update msg model =
                     )
 
         Disconnect ->
-            ( { model | falcon = disconnect model.falcon }
+            ( { model | falcon = disconnect model.falcon, graph = Nothing, resources = [] }
             , FC.disconnect
             )
 
