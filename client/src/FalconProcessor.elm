@@ -1,7 +1,7 @@
 module FalconProcessor exposing
     ( FalconProcessor, FalconPort, FalconConnector
     , parseConnector, saveConnector
-    , State, StatePermission(..), StateType(..), parseProcessor, updateState
+    , State, StatePermission(..), StateType(..), parseProcessor, saveState, updateState
     )
 
 {-| Represent vertices and edges in a Falcon processing graph.
@@ -48,6 +48,7 @@ import Parser
         )
 import Set
 import Yaml.Decode exposing (Value)
+import Yaml.Encode as Encode
 
 
 {-| A node in a Falcon processing graph.
@@ -166,6 +167,11 @@ parseProcessor name =
 
         Err _ ->
             []
+
+
+saveState : FalconProcessor -> String -> String
+saveState processor stateName =
+    Encode.toString 2 (encodeStateChange processor stateName)
 
 
 
@@ -364,3 +370,42 @@ rangeHelp chunks =
         , succeed (Loop chunks)
             |. spaces
         ]
+
+
+encodeStateChange : FalconProcessor -> String -> Encode.Encoder
+encodeStateChange processor stateName =
+    let
+        encodeValue : StateType -> Encode.Encoder
+        encodeValue value =
+            case value of
+                Boolean b ->
+                    Encode.int
+                        (if b then
+                            1
+
+                         else
+                            0
+                        )
+
+                Number n ->
+                    Encode.float n
+
+        state : Maybe State
+        state =
+            Dict.get stateName processor.state
+
+        encodeState : Encode.Encoder
+        encodeState =
+            Encode.record
+                [ ( stateName
+                  , case state of
+                        Just s ->
+                            encodeValue s.value
+
+                        Nothing ->
+                            Encode.null
+                  )
+                ]
+    in
+    Encode.record
+        [ ( processor.name, encodeState ) ]

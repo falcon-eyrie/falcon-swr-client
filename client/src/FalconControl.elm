@@ -9,9 +9,9 @@ port module FalconControl exposing
     , resources
     , start
     , stop
+    , update
     )
 
-import FalconGraph exposing (FalconGraph, saveGraph)
 import Json.Decode as Decode
 import Json.Encode as Encode
 
@@ -124,6 +124,12 @@ options : Cmd msg
 options =
     sendMessage <|
         message (Request [ "graph", "yaml" ])
+
+
+update : String -> Cmd msg
+update node =
+    sendMessage <|
+        message (Request [ "graph", "update", node ])
 
 
 

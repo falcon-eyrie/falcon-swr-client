@@ -11,6 +11,7 @@ module FalconGraph exposing
 import Basics.Extra exposing (uncurry)
 import Color
 import Dict
+import FalconControl as FC
 import FalconProcessor
     exposing
         ( FalconConnector
@@ -21,6 +22,7 @@ import FalconProcessor
         , parseConnector
         , parseProcessor
         , saveConnector
+        , saveState
         , updateState
         )
 import Force
@@ -315,20 +317,20 @@ resize width height graph =
     { graph | viewPort = resized }
 
 
-update : GraphMsg -> FalconGraph -> FalconGraph
+update : GraphMsg -> FalconGraph -> ( FalconGraph, Cmd msg )
 update msg graph =
     case msg of
         DragStart viewElement ->
             if graph.selected == Nothing then
-                { graph | selected = Just <| mouseOffset graph viewElement }
+                ( { graph | selected = Just <| mouseOffset graph viewElement }, Cmd.none )
 
             else
-                graph
+                ( graph, Cmd.none )
 
         DragAt position ->
             case graph.selected of
                 Just (ViewNode nodeId coord) ->
-                    { graph
+                    ( { graph
                         | graph =
                             moveNode
                                 nodeId
@@ -338,21 +340,25 @@ update msg graph =
                                     |> Crd.scale graph.scale
                                 )
                                 graph.graph
-                    }
+                      }
+                    , Cmd.none
+                    )
 
                 Just (Canvas coord) ->
-                    { graph
+                    ( { graph
                         | viewPortOffset = coordinateMove graph.scale graph.viewPortOffset coord position
                         , selected = Just (Canvas position)
-                    }
+                      }
+                    , Cmd.none
+                    )
 
                 _ ->
-                    graph
+                    ( graph, Cmd.none )
 
         DragEnd position ->
             case graph.selected of
                 Just (ViewNode nodeId coord) ->
-                    { graph
+                    ( { graph
                         | graph =
                             moveNode
                                 nodeId
@@ -362,33 +368,53 @@ update msg graph =
                                 )
                                 graph.graph
                         , selected = Nothing
-                    }
+                      }
+                    , Cmd.none
+                    )
 
                 Just (Canvas coord) ->
-                    { graph
+                    ( { graph
                         | viewPortOffset = coordinateMove graph.scale graph.viewPortOffset coord position
                         , selected = Nothing
-                    }
+                      }
+                    , Cmd.none
+                    )
 
                 _ ->
-                    graph
+                    ( graph, Cmd.none )
 
         ZoomIn ->
-            { graph | scale = graph.scale + 0.1 }
+            ( { graph | scale = graph.scale + 0.1 }, Cmd.none )
 
         ZoomOut ->
-            { graph | scale = graph.scale - 0.1 }
+            ( { graph | scale = max 0.1 (graph.scale - 0.1) }, Cmd.none )
 
         StateChange nodeId stateName state ->
             let
                 _ =
                     Debug.log "StateChange" msg
+
+                updatedGraph =
+                    changeState nodeId stateName state graph.graph
             in
-            { graph | graph = changeState nodeId stateName state graph.graph }
+            ( { graph | graph = updatedGraph }
+            , cmdUpdateState updatedGraph nodeId stateName
+            )
 
 
 
 -- HELPERS
+
+
+cmdUpdateState : GraphImpl -> Int -> String -> Cmd msg
+cmdUpdateState graph nodeId stateName =
+    case Graph.get nodeId graph of
+        Just ctx ->
+            saveState ctx.node.label.value.processor stateName
+                |> FC.update
+
+        _ ->
+            Cmd.none
 
 
 nodeLens : Lens (NodeContext Entity ( FalconConnector, FalconConnector )) (Node Entity)

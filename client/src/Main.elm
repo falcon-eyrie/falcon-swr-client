@@ -1,7 +1,6 @@
 module Main exposing (main)
 
 import Browser
-import Browser.Events
 import Dict
 import Element exposing (..)
 import Element.Background as Background
@@ -14,7 +13,6 @@ import File.Select as Select
 import Html
 import Html.Attributes as HA
 import Html.Events
-import Html.Events.Extra.Mouse as Mouse
 import Json.Decode as Json
 import Status
 import Task
@@ -110,9 +108,12 @@ update msg model =
             nativeReceive model data
 
         GraphControl graphMsg ->
-            ( { model | graph = Maybe.map (FG.update graphMsg) model.graph }
-            , Cmd.none
-            )
+            case Maybe.map (FG.update graphMsg) model.graph of
+                Just ( updatedGraph, cmd ) ->
+                    ( { model | graph = Just updatedGraph }, cmd )
+
+                _ ->
+                    ( model, Cmd.none )
 
         ChangeServerInput addrs ->
             ( { model | falcon = NotConnected addrs }, Cmd.none )
