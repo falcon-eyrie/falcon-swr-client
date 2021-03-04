@@ -119,9 +119,16 @@ update msg model =
             ( { model | falcon = NotConnected addrs }, Cmd.none )
 
         Connect ->
-            ( { model | falcon = connecting model.falcon }
-            , FC.connect (address model.falcon)
-            )
+            case model.falcon of
+                NotConnected "" ->
+                    ( { model | falcon = Connecting "localhost" }
+                    , FC.connect "localhost"
+                    )
+
+                _ ->
+                    ( { model | falcon = connecting model.falcon }
+                    , FC.connect (address model.falcon)
+                    )
 
         Disconnect ->
             ( { model | falcon = disconnect model.falcon }
@@ -252,10 +259,10 @@ fromResponse model response =
         ( [ "graph", "state" ], [ status ] ) ->
             ( { model | status = Status.update model.status Status.Falcon True status }, Cmd.none )
 
-        ( [ "graph", "build", graph ], [ status ] ) ->
+        ( [ "graph", "build", _ ], [ status ] ) ->
             case status of
                 "OK" ->
-                    ( model, FC.options )
+                    ( model, FC.graphDefinition )
 
                 _ ->
                     ( { model | status = Status.update model.status Status.Falcon True status }, Cmd.none )
@@ -343,6 +350,47 @@ topBar model =
         ]
 
 
+addressInput : Connection -> Input.Label Msg -> Element Msg
+addressInput connection label =
+    case connection of
+        NotConnected a ->
+            row
+                [ spacing 20
+                , width fill
+                ]
+                [ Input.text
+                    []
+                    { label = label
+                    , onChange = ChangeServerInput
+                    , placeholder = Just (Input.placeholder [] (text "localhost"))
+                    , text = a
+                    }
+                , Input.button
+                    [ Font.color (rgb255 0 255 0) ]
+                    { onPress = Just Connect
+                    , label = text "🔗"
+                    }
+                ]
+
+        Connecting a ->
+            el
+                [ Font.color (rgb255 255 255 255) ]
+                (text ("Connecting to... (" ++ a ++ ")"))
+
+        Connected a ->
+            row
+                [ Font.color (rgb255 255 255 255)
+                , spacing 20
+                ]
+                [ text ("Connected to " ++ a)
+                , Input.button
+                    [ Font.color (rgb255 255 0 0) ]
+                    { onPress = Just Disconnect
+                    , label = text "×"
+                    }
+                ]
+
+
 connectionStatus : Model -> Element Msg
 connectionStatus model =
     let
@@ -371,50 +419,10 @@ connectionStatus model =
             Input.labelLeft
                 [ Font.color (rgb255 255 255 255) ]
                 (text "Falcon Connection:")
-
-        addressInput : Connection -> Element Msg
-        addressInput c =
-            case c of
-                NotConnected a ->
-                    row
-                        [ spacing 20
-                        , width fill
-                        ]
-                        [ Input.text
-                            []
-                            { label = label
-                            , onChange = ChangeServerInput
-                            , placeholder = Nothing
-                            , text = a
-                            }
-                        , Input.button
-                            [ Font.color (rgb255 0 255 0) ]
-                            { onPress = Just Connect
-                            , label = text "🔗"
-                            }
-                        ]
-
-                Connecting a ->
-                    el
-                        [ Font.color (rgb255 255 255 255) ]
-                        (text ("Connecting to... (" ++ a ++ ")"))
-
-                Connected a ->
-                    row
-                        [ Font.color (rgb255 255 255 255)
-                        , spacing 20
-                        ]
-                        [ text ("Connected to " ++ a)
-                        , Input.button
-                            [ Font.color (rgb255 255 0 0) ]
-                            { onPress = Just Disconnect
-                            , label = text "×"
-                            }
-                        ]
     in
     row
         [ spacing 20 ]
-        [ addressInput model.falcon
+        [ addressInput model.falcon label
         , column
             []
             [ el [ bridgeColour ] (text "Bridge")

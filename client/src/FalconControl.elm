@@ -4,7 +4,7 @@ port module FalconControl exposing
     , destroy
     , disconnect
     , getGraph
-    , options
+    , graphDefinition
     , receiveMessage
     , resources
     , start
@@ -120,8 +120,8 @@ destroy =
         message (Request [ "graph", "destroy" ])
 
 
-options : Cmd msg
-options =
+graphDefinition : Cmd msg
+graphDefinition =
     sendMessage <|
         message (Request [ "graph", "yaml" ])
 
