@@ -192,7 +192,6 @@ export const connectToBridge = (
         timeout,
         pingTimeout: undefined,
         heartbeatTimer: undefined,
-        reconnectTimer: undefined,
         id: Math.random(),
         onmessage,
         onerror,
