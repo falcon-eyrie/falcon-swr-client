@@ -391,9 +391,6 @@ update msg graph =
 
         StateChange nodeId stateName state ->
             let
-                _ =
-                    Debug.log "StateChange" msg
-
                 updatedGraph =
                     changeState nodeId stateName state graph.graph
             in
@@ -865,9 +862,6 @@ handleInput nodeId name state input =
                             )
                         )
                         state.permission
-
-        _ =
-            Debug.log "number input" ( state, input, newState )
     in
     StateChange nodeId name newState
 
