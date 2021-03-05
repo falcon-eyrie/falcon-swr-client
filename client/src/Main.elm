@@ -50,6 +50,19 @@ type Connection
     | Connected String
 
 
+type alias Window =
+    { displayed : Bool
+    , width : Int
+    }
+
+
+type alias UserInterface =
+    { graphArea : Window
+    , plotArea : Window
+    , logArea : Window
+    }
+
+
 type alias Model =
     { status : Status.Status
     , falcon : Connection
@@ -57,6 +70,7 @@ type alias Model =
     , log : List LogEntry
     , resources : List String
     , viewportSize : { width : Int, height : Int }
+    , gui : UserInterface
     }
 
 
@@ -77,12 +91,18 @@ type Msg
 
 init : { width : Float, height : Float } -> ( Model, Cmd Msg )
 init viewport =
+    let
+        window : Window
+        window =
+            Window True (windowWidth viewport.width)
+    in
     ( { status = Status.init
       , falcon = NotConnected ""
       , graph = Nothing
       , log = []
       , resources = []
       , viewportSize = { width = truncate viewport.width, height = truncate viewport.height }
+      , gui = { graphArea = window, plotArea = window, logArea = window }
       }
     , Cmd.none
     )
@@ -237,7 +257,32 @@ nativeReceive model data =
             )
 
         Ok (UiMessage "window" _ ( w, h )) ->
-            ( { model | viewportSize = { width = truncate w, height = truncate h } }, Cmd.none )
+            let
+                newWindowWidth =
+                    windowWidth w
+
+                gui : UserInterface
+                gui =
+                    { graphArea =
+                        { displayed = model.gui.graphArea.displayed
+                        , width = newWindowWidth
+                        }
+                    , plotArea =
+                        { displayed = model.gui.plotArea.displayed
+                        , width = newWindowWidth
+                        }
+                    , logArea =
+                        { displayed = model.gui.logArea.displayed
+                        , width = newWindowWidth
+                        }
+                    }
+            in
+            ( { model
+                | viewportSize = { width = truncate w, height = truncate h }
+                , gui = gui
+              }
+            , Cmd.none
+            )
 
         Ok (UiMessage "graph-view" _ ( w, h )) ->
             ( { model | graph = Maybe.map (FG.resize w h) model.graph }, Cmd.none )
@@ -301,6 +346,11 @@ fromResponse model response =
             ( model, Cmd.none )
 
 
+windowWidth : Float -> Int
+windowWidth viewportWidth =
+    floor (viewportWidth / 3) - 20
+
+
 view : Model -> Browser.Document Msg
 view model =
     { title = "Falcon Client"
@@ -350,27 +400,13 @@ topBar model =
         ]
 
 
-addressInput : Connection -> Input.Label Msg -> Element Msg
-addressInput connection label =
+connectionStatusInput : Connection -> Element Msg
+connectionStatusInput connection =
     case connection of
-        NotConnected a ->
+        NotConnected _ ->
             row
-                [ spacing 20
-                , width fill
-                ]
-                [ Input.text
-                    []
-                    { label = label
-                    , onChange = ChangeServerInput
-                    , placeholder = Just (Input.placeholder [] (text "localhost"))
-                    , text = a
-                    }
-                , Input.button
-                    [ Font.color (rgb255 0 255 0) ]
-                    { onPress = Just Connect
-                    , label = text "🔗"
-                    }
-                ]
+                []
+                []
 
         Connecting a ->
             el
@@ -413,16 +449,10 @@ connectionStatus model =
 
             else
                 Font.color green
-
-        label : Input.Label Msg
-        label =
-            Input.labelLeft
-                [ Font.color (rgb255 255 255 255) ]
-                (text "Falcon Connection:")
     in
     row
         [ spacing 20 ]
-        [ addressInput model.falcon label
+        [ connectionStatusInput model.falcon
         , column
             []
             [ el [ bridgeColour ] (text "Bridge")
@@ -431,20 +461,61 @@ connectionStatus model =
         ]
 
 
-mainApp : Model -> Element Msg
-mainApp model =
+addressInput : String -> Element Msg
+addressInput addr =
+    let
+        label : Input.Label Msg
+        label =
+            Input.labelLeft
+                [ Font.color (rgb255 0 0 0) ]
+                (text "Falcon Connection:")
+    in
     row
-        [ width fill
-        , height fill
-        , alignTop
-        , Background.color (rgb255 200 200 200)
-        , padding 10
+        [ centerX
+        , centerY
         , spacing 20
         ]
-        [ displayResource model
-        , mainPlot model.viewportSize.height
-        , logArea model.viewportSize.height Time.utc model.log
+        [ Input.text
+            []
+            { label = label
+            , onChange = ChangeServerInput
+            , placeholder = Just (Input.placeholder [] (text "localhost"))
+            , text = addr
+            }
+        , Input.button
+            [ Input.focusedOnLoad
+            , htmlAttribute <| HA.title "Connect to Falcon"
+            ]
+            { onPress = Just Connect
+            , label = text "▶"
+            }
         ]
+
+
+mainApp : Model -> Element Msg
+mainApp model =
+    case model.falcon of
+        NotConnected addr ->
+            el
+                [ Background.color (rgb255 200 200 200)
+                , width fill
+                , height fill
+                ]
+                (addressInput addr)
+
+        _ ->
+            row
+                [ width (maximum model.viewportSize.width fill)
+                , height (maximum (model.viewportSize.height - 120) fill)
+                , alignTop
+                , Background.color (rgb255 200 200 200)
+                , padding 10
+                , spacing 20
+                ]
+                [ displayResource model
+                , mainPlot model
+                , logArea Time.utc model
+                ]
 
 
 fileSelect : Element Msg
@@ -453,11 +524,11 @@ fileSelect =
         inputButton "Load graph from file" YamlRequested
 
 
-mainPlot : Int -> Element Msg
-mainPlot viewportHeight =
+mainPlot : Model -> Element Msg
+mainPlot model =
     el
-        [ width fill
-        , height (fill |> maximum (viewportHeight - 146))
+        [ width (px model.gui.plotArea.width)
+        , height fill --(fill |> maximum (model.viewportSize.height - 146))
         , Background.color (rgb255 255 255 255)
         ]
         (html <|
@@ -467,21 +538,38 @@ mainPlot viewportHeight =
         )
 
 
-logArea : Int -> Time.Zone -> List LogEntry -> Element Msg
-logArea viewportHeight timeZone logs =
-    el
-        [ width fill
-        , height (fill |> maximum (viewportHeight - 146))
-        , alignTop
+logArea : Time.Zone -> Model -> Element Msg
+logArea timeZone model =
+    let
+        windowHeight : Int
+        windowHeight =
+            model.viewportSize.height - 140
+    in
+    row
+        [ width (px model.gui.logArea.width)
+        , height (px windowHeight)
         , Background.color (rgb255 255 255 255)
-        , padding 5
-        , scrollbars
         ]
-        (text <|
-            String.join
-                "\n"
-                (List.map (logEntryToString timeZone) logs)
-        )
+        [ column
+            [ width (px 15)
+            , height fill
+            , Background.color (rgb255 0 0 0)
+            , Font.color (rgb255 255 255 255)
+            , Font.size 12
+            ]
+            [ el [ centerX, centerY ] (text "▶") ]
+        , column
+            [ alignTop
+            , height fill
+            , width fill
+            , scrollbars
+            ]
+            [ text <|
+                String.join
+                    "\n"
+                    (List.map (logEntryToString timeZone) model.log)
+            ]
+        ]
 
 
 logEntryToString : Time.Zone -> LogEntry -> String
@@ -531,21 +619,26 @@ displayResource model =
         clickableResource : String -> Element Msg
         clickableResource res =
             Input.button
-                []
+                [ Font.color (rgb255 0 0 255)
+                , mouseOver [ Font.color (rgb255 90 90 100) ]
+                ]
                 { onPress = Just (SelectResource res)
                 , label = text res
                 }
 
         maxHeight : Int
         maxHeight =
-            model.viewportSize.height - 146
+            model.viewportSize.height - 140
     in
     el
-        [ width fill
+        [ width (px model.gui.graphArea.width) --<| maximum maxWidth fill
         , height (px maxHeight)
         , Background.color (rgb255 255 255 255)
-        , centerX
-        , centerY
+        , if model.graph == Nothing then
+            padding 20
+
+          else
+            padding 0
         ]
     <|
         case model.graph of
@@ -554,6 +647,8 @@ displayResource model =
                     [ height fill
                     , width fill
                     , scrollbars
+                    , spacing 5
+                    , Font.color (rgb255 0 0 255)
                     ]
                     (List.map clickableResource model.resources
                         ++ [ fileSelect ]
