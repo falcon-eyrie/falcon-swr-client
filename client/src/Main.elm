@@ -4,6 +4,7 @@ import Browser
 import Dict
 import Element exposing (..)
 import Element.Background as Background
+import Element.Events as Event
 import Element.Font as Font
 import Element.Input as Input
 import FalconControl as FC
@@ -53,14 +54,14 @@ type Connection
 type alias Window =
     { displayed : Bool
     , width : Int
+    , height : Int
     }
 
 
-type alias UserInterface =
-    { graphArea : Window
-    , plotArea : Window
-    , logArea : Window
-    }
+type UserInterface
+    = GraphArea
+    | PlotArea
+    | LogArea
 
 
 type alias Model =
@@ -70,7 +71,9 @@ type alias Model =
     , log : List LogEntry
     , resources : List String
     , viewportSize : { width : Int, height : Int }
-    , gui : UserInterface
+    , graphArea : Window
+    , plotArea : Window
+    , logArea : Window
     }
 
 
@@ -87,25 +90,25 @@ type Msg
     | StartGraph
     | StopGraph
     | DestroyGraph
+    | ToggleDisplay UserInterface
 
 
 init : { width : Float, height : Float } -> ( Model, Cmd Msg )
 init viewport =
-    let
-        window : Window
-        window =
-            Window True (windowWidth viewport.width)
-    in
-    ( { status = Status.init
-      , falcon = NotConnected ""
-      , graph = Nothing
-      , log = []
-      , resources = []
-      , viewportSize = { width = truncate viewport.width, height = truncate viewport.height }
-      , gui = { graphArea = window, plotArea = window, logArea = window }
-      }
-    , Cmd.none
-    )
+    case windowWidth viewport.width ( True, True, True ) of
+        ( graphW, plotW, logW ) ->
+            ( { status = Status.init
+              , falcon = NotConnected ""
+              , graph = Nothing
+              , log = []
+              , resources = []
+              , viewportSize = { width = truncate viewport.width, height = truncate viewport.height }
+              , graphArea = Window True graphW (windowHeight viewport.height)
+              , plotArea = Window True plotW (windowHeight viewport.height)
+              , logArea = Window True logW (windowHeight viewport.height)
+              }
+            , Cmd.none
+            )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -166,6 +169,54 @@ update msg model =
 
         DestroyGraph ->
             ( model, FC.destroy )
+
+        ToggleDisplay window ->
+            case updateWindowDisplay model window of
+                [ graphWindow, plotWindow, logWindow ] ->
+                    ( { model
+                        | graphArea = graphWindow
+                        , plotArea = plotWindow
+                        , logArea = logWindow
+                      }
+                    , Cmd.none
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
+
+
+updateWindowDisplay : Model -> UserInterface -> List Window
+updateWindowDisplay model window =
+    let
+        graphD =
+            model.graphArea.displayed
+
+        plotD =
+            model.plotArea.displayed
+
+        logD =
+            model.logArea.displayed
+
+        zip : ( a, a, a ) -> ( b, b, b ) -> ( c, c, c ) -> List ( a, b, c )
+        zip ( a1, a2, a3 ) ( b1, b2, b3 ) ( c1, c2, c3 ) =
+            [ ( a1, b1, c1 ), ( a2, b2, c2 ), ( a3, b3, c3 ) ]
+
+        displayed =
+            case window of
+                GraphArea ->
+                    ( not graphD, plotD, logD )
+
+                PlotArea ->
+                    ( graphD, not plotD, logD )
+
+                LogArea ->
+                    ( graphD, plotD, not logD )
+
+        wh =
+            windowHeight (toFloat model.viewportSize.height)
+    in
+    zip displayed (windowWidth (toFloat model.viewportSize.width) displayed) ( wh, wh, wh )
+        |> List.map (\( s, w, h ) -> Window s w h)
 
 
 guiLoadGraph : Model -> String -> Model
@@ -258,31 +309,20 @@ nativeReceive model data =
 
         Ok (UiMessage "window" _ ( w, h )) ->
             let
-                newWindowWidth =
-                    windowWidth w
-
-                gui : UserInterface
-                gui =
-                    { graphArea =
-                        { displayed = model.gui.graphArea.displayed
-                        , width = newWindowWidth
-                        }
-                    , plotArea =
-                        { displayed = model.gui.plotArea.displayed
-                        , width = newWindowWidth
-                        }
-                    , logArea =
-                        { displayed = model.gui.logArea.displayed
-                        , width = newWindowWidth
-                        }
-                    }
+                displayed : ( Bool, Bool, Bool )
+                displayed =
+                    ( model.graphArea.displayed, model.plotArea.displayed, model.logArea.displayed )
             in
-            ( { model
-                | viewportSize = { width = truncate w, height = truncate h }
-                , gui = gui
-              }
-            , Cmd.none
-            )
+            case windowWidth w displayed of
+                ( graphW, plotW, logW ) ->
+                    ( { model
+                        | viewportSize = { width = truncate w, height = truncate h }
+                        , graphArea = { displayed = model.graphArea.displayed, width = graphW, height = model.graphArea.height }
+                        , plotArea = { displayed = model.plotArea.displayed, width = plotW, height = model.plotArea.height }
+                        , logArea = { displayed = model.logArea.displayed, width = logW, height = model.logArea.height }
+                      }
+                    , Cmd.none
+                    )
 
         Ok (UiMessage "graph-view" _ ( w, h )) ->
             ( { model | graph = Maybe.map (FG.resize w h) model.graph }, Cmd.none )
@@ -346,9 +386,33 @@ fromResponse model response =
             ( model, Cmd.none )
 
 
-windowWidth : Float -> Int
-windowWidth viewportWidth =
-    floor (viewportWidth / 3) - 20
+windowWidth : Float -> ( Bool, Bool, Bool ) -> ( Int, Int, Int )
+windowWidth viewportWidth windows =
+    let
+        displayed : Float
+        displayed =
+            case windows of
+                ( g, p, l ) ->
+                    List.filter identity [ g, p, l ]
+                        |> List.length
+                        |> toFloat
+
+        width : Bool -> Int
+        width window =
+            if window then
+                floor ((viewportWidth - (60 + (3 - displayed) * 20)) / displayed)
+
+            else
+                15
+    in
+    case windows of
+        ( g, p, l ) ->
+            ( width g, width p, width l )
+
+
+windowHeight : Float -> Int
+windowHeight viewportHeight =
+    truncate (viewportHeight - 140)
 
 
 view : Model -> Browser.Document Msg
@@ -527,49 +591,66 @@ fileSelect =
 mainPlot : Model -> Element Msg
 mainPlot model =
     el
-        [ width (px model.gui.plotArea.width)
-        , height fill --(fill |> maximum (model.viewportSize.height - 146))
+        [ width (px model.plotArea.width)
+        , height (px model.plotArea.height)
         , Background.color (rgb255 255 255 255)
         ]
         (html <|
             Html.node "event-plot"
-                [ HA.attribute "name" "main" ]
+                [ HA.attribute "name" "main"
+                , HA.style "height" "100%"
+                ]
                 []
         )
 
 
 logArea : Time.Zone -> Model -> Element Msg
 logArea timeZone model =
-    let
-        windowHeight : Int
-        windowHeight =
-            model.viewportSize.height - 140
-    in
     row
-        [ width (px model.gui.logArea.width)
-        , height (px windowHeight)
+        [ width (px model.logArea.width)
+        , height (px model.logArea.height)
         , Background.color (rgb255 255 255 255)
         ]
-        [ column
+        ([ column
             [ width (px 15)
             , height fill
             , Background.color (rgb255 0 0 0)
             , Font.color (rgb255 255 255 255)
             , Font.size 12
+            , mouseOver [ Background.color (rgb255 30 30 30) ]
+            , Event.onClick (ToggleDisplay LogArea)
             ]
-            [ el [ centerX, centerY ] (text "▶") ]
-        , column
-            [ alignTop
-            , height fill
-            , width fill
-            , scrollbars
+            [ el
+                [ centerX
+                , centerY
+                , htmlAttribute (HA.style "pointer-events" "none")
+                ]
+                (if model.logArea.displayed then
+                    text "▶"
+
+                 else
+                    text "◀"
+                )
             ]
-            [ text <|
-                String.join
-                    "\n"
-                    (List.map (logEntryToString timeZone) model.log)
-            ]
-        ]
+         ]
+            ++ (if model.logArea.displayed then
+                    [ column
+                        [ alignTop
+                        , height fill
+                        , width fill
+                        , scrollbars
+                        ]
+                        [ text <|
+                            String.join
+                                "\n"
+                                (List.map (logEntryToString timeZone) model.log)
+                        ]
+                    ]
+
+                else
+                    []
+               )
+        )
 
 
 logEntryToString : Time.Zone -> LogEntry -> String
@@ -625,43 +706,75 @@ displayResource model =
                 { onPress = Just (SelectResource res)
                 , label = text res
                 }
-
-        maxHeight : Int
-        maxHeight =
-            model.viewportSize.height - 140
     in
-    el
-        [ width (px model.gui.graphArea.width) --<| maximum maxWidth fill
-        , height (px maxHeight)
+    row
+        [ width (px model.graphArea.width)
+        , height (px model.graphArea.height)
         , Background.color (rgb255 255 255 255)
-        , if model.graph == Nothing then
-            padding 20
+        ]
+        ((if model.graphArea.displayed then
+            [ el
+                [ width (px (model.graphArea.width - 15))
+                , height fill
+                , if model.graph == Nothing then
+                    padding 20
+
+                  else
+                    padding 0
+                ]
+                (case model.graph of
+                    Nothing ->
+                        column
+                            [ height fill
+                            , width fill
+                            , scrollbars
+                            , spacing 5
+                            , Font.color (rgb255 0 0 255)
+                            ]
+                            (List.map clickableResource model.resources
+                                ++ [ fileSelect ]
+                            )
+
+                    Just graph ->
+                        column
+                            [ height fill
+                            , width fill
+                            ]
+                            [ graphControlToolbar
+                            , html
+                                (Html.map GraphControl <|
+                                    FG.drawGraph model.graphArea.height graph
+                                )
+                            ]
+                )
+            ]
 
           else
-            padding 0
-        ]
-    <|
-        case model.graph of
-            Nothing ->
-                column
-                    [ height fill
-                    , width fill
-                    , scrollbars
-                    , spacing 5
-                    , Font.color (rgb255 0 0 255)
+            []
+         )
+            ++ [ column
+                    [ width (px 15)
+                    , height fill
+                    , Background.color (rgb255 0 0 0)
+                    , Font.color (rgb255 255 255 255)
+                    , Font.size 12
+                    , mouseOver [ Background.color (rgb255 30 30 30) ]
+                    , Event.onClick (ToggleDisplay GraphArea)
                     ]
-                    (List.map clickableResource model.resources
-                        ++ [ fileSelect ]
-                    )
+                    [ el
+                        [ centerX
+                        , centerY
+                        , htmlAttribute (HA.style "pointer-events" "none")
+                        ]
+                        (if model.graphArea.displayed then
+                            text "◀"
 
-            Just graph ->
-                column
-                    [ height fill
-                    , width fill
+                         else
+                            text "▶"
+                        )
                     ]
-                    [ graphControlToolbar
-                    , html (Html.map GraphControl <| FG.drawGraph maxHeight graph)
-                    ]
+               ]
+        )
 
 
 graphControlToolbar : Element Msg
