@@ -598,6 +598,7 @@ mainPlot model =
         (html <|
             Html.node "event-plot"
                 [ HA.attribute "name" "main"
+                , HA.style "width" "100%"
                 , HA.style "height" "100%"
                 ]
                 []

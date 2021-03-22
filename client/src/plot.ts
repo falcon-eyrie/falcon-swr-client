@@ -1,4 +1,5 @@
 import Chart from 'chart.js';
+import zoomPlugin from 'chartjs-plugin-zoom';
 
 import { FalconSignal } from './client';
 
@@ -14,14 +15,20 @@ class EventPlot extends HTMLElement {
     name = '';
     readonly shadow: ShadowRoot;
     readonly canvas: HTMLCanvasElement;
+    readonly container: HTMLDivElement;
 
     constructor() {
         super();
 
+        Chart.plugins.register(zoomPlugin);
+
         this.shadow = this.attachShadow({ mode: 'open' });
         this.canvas = document.createElement('canvas');
-        this.canvas.setAttribute('style', 'width: 100%');
-        this.shadow.appendChild(this.canvas);
+        this.container = document.createElement('div');
+        this.container.style.width = '100%';
+        this.container.style.height = '100%';
+        this.container.appendChild(this.canvas);
+        this.shadow.appendChild(this.container);
     }
 
     pushData(toadd: FalconSignal[]): void {
@@ -47,6 +54,7 @@ class EventPlot extends HTMLElement {
                 data: this.chartData(),
                 options: {
                     responsive: true,
+                    maintainAspectRatio: false,
                     title: {
                         display: false,
                     },
@@ -57,11 +65,12 @@ class EventPlot extends HTMLElement {
                         zoom: {
                             pan: {
                                 enabled: true,
+                                speed: 1,
                                 mode: 'x',
                             },
                             zoom: {
                                 enabled: true,
-                                drag: true,
+                                speed: 100,
                                 mode: 'x',
                             },
                         },
@@ -109,6 +118,8 @@ class EventPlot extends HTMLElement {
             }
             this.name = newVal;
             this.canvas.setAttribute('name', newVal);
+        } else {
+            console.log('attr', attr, newVal);
         }
     }
 }
