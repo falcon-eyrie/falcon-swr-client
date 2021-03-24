@@ -12,7 +12,7 @@ export const chartdata: { [key: string]: PushDataFn } = {};
 class EventPlot extends HTMLElement {
     chart: Chart | undefined = undefined;
     name = '';
-    starttime: number | undefined = undefined;
+    starttime: moment.Moment | undefined = undefined;
     readonly shadow: ShadowRoot;
     readonly canvas: HTMLCanvasElement;
     readonly container: HTMLDivElement;
@@ -34,7 +34,7 @@ class EventPlot extends HTMLElement {
             this.starttime = moment().subtract(toadd[0].timestamp / 1000, 'ms');
         }
 
-        if (this.chart && this.chart.data.labels && this.chart.data.datasets) {
+        if (this.chart && this.chart.options.plugins && this.chart.data.datasets) {
             const stats = toadd.map((event: FalconSignal) => {
                 return {
                     x: moment(this.starttime).add(event.timestamp / 1000, 'ms'),
@@ -52,6 +52,8 @@ class EventPlot extends HTMLElement {
 
             Array.prototype.push.apply(this.chart.data.datasets[0].data, stats);
             Array.prototype.push.apply(this.chart.data.datasets[1].data, thresholds);
+
+            // @ts-expect-error: 'preservation' is added by the streaming plugin, so it's not on the default type.
             this.chart.update({ preservation: true });
         }
     }
