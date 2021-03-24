@@ -34,9 +34,11 @@ class EventPlot extends HTMLElement {
     }
 
     refresh(): void {
-        this.chart.data.datasets[0].data = [];
-        this.chart.data.datasets[1].data = [];
-        this.chart.update();
+        if (this.chart && this.chart.data.datasets) {
+            this.chart.data.datasets[0].data = [];
+            this.chart.data.datasets[1].data = [];
+            this.chart.update();
+        }
     }
 
     pushData(toadd: FalconSignal[]): void {
