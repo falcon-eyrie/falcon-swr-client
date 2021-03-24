@@ -26,7 +26,7 @@ const messages: Client.MessageHandler = (message: Client.FalconMessage): void =>
 
         case 'events':
             if (message.message.target in chartdata) {
-                chartdata[message.message.target](message.message.events);
+                chartdata[message.message.target].pushData(message.message.events);
             } else {
                 console.log(`[ERROR] unknown message target: ${message.message.target}`);
             }
@@ -46,7 +46,18 @@ const connection: Client.ClientConnection = Client.connectToBridge(
 );
 
 app.ports.sendMessage.subscribe((message: string[]) => {
-    Client.sendMessage(connection, JSON.stringify(message));
+    if (message[0] !== 'plot') {
+        Client.sendMessage(connection, JSON.stringify(message));
+    } else {
+        switch (message[1]) {
+            case 'pause':
+                chartdata[message[2]].pause();
+                break;
+            case 'refresh':
+                chartdata[message[2]].refresh();
+                break;
+        }
+    }
 });
 
 window.addEventListener('resize', () => {

@@ -5,7 +5,9 @@ port module FalconControl exposing
     , disconnect
     , getGraph
     , graphDefinition
+    , pausePlot
     , receiveMessage
+    , refreshPlot
     , resources
     , start
     , stop
@@ -130,6 +132,18 @@ update : String -> Cmd msg
 update node =
     sendMessage <|
         message (Request [ "graph", "update", node ])
+
+
+pausePlot : String -> Cmd msg
+pausePlot plot =
+    sendMessage <|
+        Encode.list Encode.string [ "plot", "pause", plot ]
+
+
+refreshPlot : String -> Cmd msg
+refreshPlot plot =
+    sendMessage <|
+        Encode.list Encode.string [ "plot", "refresh", plot ]
 
 
 

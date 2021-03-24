@@ -74,6 +74,7 @@ type alias Model =
     , graphArea : Window
     , plotArea : Window
     , logArea : Window
+    , plotPaused : Bool
     }
 
 
@@ -91,6 +92,8 @@ type Msg
     | StopGraph
     | DestroyGraph
     | ToggleDisplay UserInterface
+    | PausePlot String
+    | RefreshPlot String
 
 
 init : { width : Float, height : Float } -> ( Model, Cmd Msg )
@@ -106,6 +109,7 @@ init viewport =
               , graphArea = Window True graphW (windowHeight viewport.height)
               , plotArea = Window True plotW (windowHeight viewport.height)
               , logArea = Window True logW (windowHeight viewport.height)
+              , plotPaused = False
               }
             , Cmd.none
             )
@@ -183,6 +187,12 @@ update msg model =
 
                 _ ->
                     ( model, Cmd.none )
+
+        PausePlot plot ->
+            ( { model | plotPaused = not model.plotPaused }, FC.pausePlot plot )
+
+        RefreshPlot plot ->
+            ( model, FC.refreshPlot plot )
 
 
 updateWindowDisplay : Model -> UserInterface -> List Window
@@ -590,19 +600,58 @@ fileSelect =
 
 mainPlot : Model -> Element Msg
 mainPlot model =
-    el
+    let
+        buttonText : String
+        buttonText =
+            case model.plotPaused of
+                True ->
+                    "▶"
+
+                False ->
+                    "⏸"
+
+        tooltipText : String
+        tooltipText =
+            case model.plotPaused of
+                True ->
+                    "Unpause plotting"
+
+                False ->
+                    "Pause plotting"
+    in
+    column
         [ width (px model.plotArea.width)
         , height (px model.plotArea.height)
         , Background.color (rgb255 255 255 255)
         ]
-        (html <|
+        [ row
+            [ width fill
+            , height (px 20)
+            , Background.color (rgb255 0 0 0)
+            , Font.color (rgb255 255 255 255)
+            , spacing 20
+            ]
+            [ Input.button
+                [ centerX
+                , centerY
+                , htmlAttribute <| HA.title tooltipText
+                ]
+                { label = text buttonText, onPress = Just (PausePlot "main") }
+            , Input.button
+                [ centerX
+                , centerY
+                , htmlAttribute <| HA.title "Refresh plot"
+                ]
+                { label = text "🔁", onPress = Just (RefreshPlot "main") }
+            ]
+        , html <|
             Html.node "event-plot"
                 [ HA.attribute "name" "main"
                 , HA.style "width" "100%"
                 , HA.style "height" "100%"
                 ]
                 []
-        )
+        ]
 
 
 logArea : Time.Zone -> Model -> Element Msg

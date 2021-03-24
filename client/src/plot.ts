@@ -5,9 +5,7 @@ import moment from 'moment';
 
 import { FalconSignal } from './client';
 
-type PushDataFn = (events: FalconSignal[]) => void;
-
-export const chartdata: { [key: string]: PushDataFn } = {};
+export const chartdata: { [key: string]: EventPlot } = {};
 
 class EventPlot extends HTMLElement {
     chart: Chart | undefined = undefined;
@@ -27,6 +25,18 @@ class EventPlot extends HTMLElement {
         this.container.style.height = '100%';
         this.container.appendChild(this.canvas);
         this.shadow.appendChild(this.container);
+    }
+
+    pause(): void {
+        if (this.chart && this.chart.options.plugins) {
+            this.chart.options.plugins.streaming.pause = !this.chart.options.plugins.streaming.pause;
+        }
+    }
+
+    refresh(): void {
+        this.chart.data.datasets[0].data = [];
+        this.chart.data.datasets[1].data = [];
+        this.chart.update();
     }
 
     pushData(toadd: FalconSignal[]): void {
@@ -111,7 +121,7 @@ class EventPlot extends HTMLElement {
             });
 
             this.name = this.getAttribute('name') || '';
-            chartdata[this.name] = this.pushData.bind(this);
+            chartdata[this.name] = this;
             console.log(`Registered plot: ${this.name}`);
         }
     }
