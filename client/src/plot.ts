@@ -1,26 +1,24 @@
 import Chart from 'chart.js';
-import zoomPlugin from 'chartjs-plugin-zoom';
+import 'chartjs-plugin-zoom';
+import 'chartjs-plugin-streaming';
+import moment from 'moment';
 
 import { FalconSignal } from './client';
 
 type PushDataFn = (events: FalconSignal[]) => void;
 
-const MAX_DISPLAYED_EVENTS = 50000;
-
 export const chartdata: { [key: string]: PushDataFn } = {};
 
 class EventPlot extends HTMLElement {
-    events: FalconSignal[] = [];
     chart: Chart | undefined = undefined;
     name = '';
+    starttime: number | undefined = undefined;
     readonly shadow: ShadowRoot;
     readonly canvas: HTMLCanvasElement;
     readonly container: HTMLDivElement;
 
     constructor() {
         super();
-
-        Chart.plugins.register(zoomPlugin);
 
         this.shadow = this.attachShadow({ mode: 'open' });
         this.canvas = document.createElement('canvas');
@@ -32,17 +30,29 @@ class EventPlot extends HTMLElement {
     }
 
     pushData(toadd: FalconSignal[]): void {
-        if (this.events.length + toadd.length > MAX_DISPLAYED_EVENTS) {
-            this.events = this.events.slice(MAX_DISPLAYED_EVENTS - toadd.length).concat(toadd);
-        } else {
-            this.events = this.events.concat(toadd);
+        if (this.starttime === undefined) {
+            this.starttime = moment().subtract(toadd[0].timestamp / 1000, 'ms');
         }
 
-        if (this.chart) {
-            this.chart.stop();
-            this.chart.data = this.chartData();
+        if (this.chart && this.chart.data.labels && this.chart.data.datasets) {
+            const stats = toadd.map((event: FalconSignal) => {
+                return {
+                    x: moment(this.starttime).add(event.timestamp / 1000, 'ms'),
+                    y: event.signal,
+                };
+            });
+            const thresholds = toadd.map((event: FalconSignal) => {
+                return {
+                    x: moment(this.starttime).add(event.timestamp / 1000, 'ms'),
+                    y: event.threshold,
+                };
+            });
 
-            this.chart.update({ duration: 0 });
+            this.chart.options.plugins.streaming.delay = moment().diff(thresholds[thresholds.length - 1].x);
+
+            Array.prototype.push.apply(this.chart.data.datasets[0].data, stats);
+            Array.prototype.push.apply(this.chart.data.datasets[1].data, thresholds);
+            this.chart.update({ preservation: true });
         }
     }
 
@@ -58,8 +68,12 @@ class EventPlot extends HTMLElement {
                     title: {
                         display: false,
                     },
-                    animation: {
-                        duration: 0,
+                    scales: {
+                        xAxes: [
+                            {
+                                type: 'realtime',
+                            },
+                        ],
                     },
                     plugins: {
                         zoom: {
@@ -67,12 +81,28 @@ class EventPlot extends HTMLElement {
                                 enabled: true,
                                 speed: 1,
                                 mode: 'x',
+                                rangeMin: {
+                                    x: null,
+                                },
+                                rangeMax: {
+                                    x: null,
+                                },
                             },
                             zoom: {
                                 enabled: true,
-                                speed: 100,
                                 mode: 'x',
+                                rangeMin: {
+                                    x: null,
+                                },
+                                rangeMax: {
+                                    x: null,
+                                },
                             },
+                        },
+                        streaming: {
+                            duration: 30000,
+                            ttl: 720000,
+                            frameRate: 3,
                         },
                     },
                 },
@@ -86,21 +116,23 @@ class EventPlot extends HTMLElement {
 
     chartData() {
         return {
-            labels: this.events.map((event: FalconSignal): number => event.timestamp),
+            labels: [],
             datasets: [
                 {
                     label: 'Statistics',
                     backgroundColor: '#fff0',
                     borderColor: 'darkGreen',
                     pointRadius: 0,
-                    data: this.events.map((event: FalconSignal): number => event.signal),
+                    lineTension: 0,
+                    data: [],
                 },
                 {
                     label: 'Threshold',
                     backgroundColor: '#fff0',
                     borderColor: 'red',
                     pointRadius: 0,
-                    data: this.events.map((event: FalconSignal): number => event.threshold),
+                    linetension: 0,
+                    data: [],
                 },
             ],
         };
