@@ -312,7 +312,7 @@ resize width height graph =
     let
         resized : Vec2
         resized =
-            vec2 width <| Crd.getY graph.viewPort
+            vec2 width height
     in
     { graph | viewPort = resized }
 

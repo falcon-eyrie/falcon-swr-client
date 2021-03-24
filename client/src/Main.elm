@@ -330,12 +330,10 @@ nativeReceive model data =
                         , graphArea = { displayed = model.graphArea.displayed, width = graphW, height = model.graphArea.height }
                         , plotArea = { displayed = model.plotArea.displayed, width = plotW, height = model.plotArea.height }
                         , logArea = { displayed = model.logArea.displayed, width = logW, height = model.logArea.height }
+                        , graph = Maybe.map (FG.resize (toFloat plotW) (toFloat model.plotArea.height - 30)) model.graph
                       }
                     , Cmd.none
                     )
-
-        Ok (UiMessage "graph-view" _ ( w, h )) ->
-            ( { model | graph = Maybe.map (FG.resize w h) model.graph }, Cmd.none )
 
         Ok (UiMessage _ _ _) ->
             ( model, Cmd.none )
@@ -626,10 +624,11 @@ mainPlot model =
         ]
         [ row
             [ width fill
-            , height (px 20)
+            , height (px 30)
             , Background.color (rgb255 0 0 0)
             , Font.color (rgb255 255 255 255)
             , spacing 20
+            , padding 5
             ]
             [ Input.button
                 [ centerX

@@ -61,10 +61,5 @@ app.ports.sendMessage.subscribe((message: string[]) => {
 });
 
 window.addEventListener('resize', () => {
-    const graphView: HTMLElement | null = document.getElementById('graph-view');
-    if (graphView !== null) {
-        const rect = graphView.getBoundingClientRect();
-        messages(Client.uiMessage('graph-view', rect.x, rect.y, rect.width, rect.height));
-    }
     messages(Client.uiMessage('window', 0, 0, window.innerWidth, window.innerHeight));
 });
