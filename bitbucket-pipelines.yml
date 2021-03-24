@@ -30,7 +30,7 @@ pipelines:
           - sudo apt install -y make libzmq3-dev
           - make
         artifacts:
-          - falcon-bridge/target/release/falcon-bridge
+          - falcon-swr-client
 
   tags:
     'v*':
