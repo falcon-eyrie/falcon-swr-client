@@ -93,6 +93,7 @@ type Msg
     | StopGraph
     | DestroyGraph
     | SaveGraph
+    | ResetGraphView
     | ToggleDisplay UserInterface
     | PausePlot String
     | RefreshPlot String
@@ -184,6 +185,9 @@ update msg model =
                         |> Maybe.withDefault ""
             in
             ( model, Download.string "graph.yaml" "application/yaml" data )
+
+        ResetGraphView ->
+            ( { model | graph = Maybe.map FG.reset model.graph }, Cmd.none )
 
         ToggleDisplay window ->
             case updateWindowDisplay model window of
@@ -881,7 +885,12 @@ graphControlToolbar =
             , onPress = Just DestroyGraph
             }
         , Input.button
-            [ htmlAttribute <| HA.title "Destroy graph" ]
+            [ htmlAttribute <| HA.title "Reset view" ]
+            { label = text "↺"
+            , onPress = Just ResetGraphView
+            }
+        , Input.button
+            [ htmlAttribute <| HA.title "Save graph to file" ]
             { label = text "💾"
             , onPress = Just SaveGraph
             }

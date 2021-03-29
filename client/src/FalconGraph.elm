@@ -4,6 +4,7 @@ module FalconGraph exposing
     , GraphStatus(..)
     , drawGraph
     , loadGraph
+    , reset
     , resize
     , saveGraph
     , status
@@ -337,6 +338,11 @@ resize width height graph =
             vec2 width height
     in
     { graph | viewPort = resized }
+
+
+reset : FalconGraph -> FalconGraph
+reset graph =
+    { graph | viewPortOffset = vec2 0 0, scale = 1.0 }
 
 
 update : GraphMsg -> FalconGraph -> ( FalconGraph, Cmd msg )
