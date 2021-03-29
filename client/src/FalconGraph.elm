@@ -427,7 +427,7 @@ status info =
         Ok graphInfo ->
             graphInfo.status
 
-        Err msg ->
+        Err _ ->
             GRAPHERROR
 
 

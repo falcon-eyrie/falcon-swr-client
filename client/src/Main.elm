@@ -10,6 +10,7 @@ import Element.Input as Input
 import FalconControl as FC
 import FalconGraph as FG exposing (GraphStatus(..))
 import File exposing (File)
+import File.Download as Download
 import File.Select as Select
 import Html
 import Html.Attributes as HA
@@ -91,6 +92,7 @@ type Msg
     | StartGraph
     | StopGraph
     | DestroyGraph
+    | SaveGraph
     | ToggleDisplay UserInterface
     | PausePlot String
     | RefreshPlot String
@@ -173,6 +175,15 @@ update msg model =
 
         DestroyGraph ->
             ( model, FC.destroy )
+
+        SaveGraph ->
+            let
+                data : String
+                data =
+                    Maybe.map FG.saveGraph model.graph
+                        |> Maybe.withDefault ""
+            in
+            ( model, Download.string "graph.yaml" "application/yaml" data )
 
         ToggleDisplay window ->
             case updateWindowDisplay model window of
@@ -868,6 +879,11 @@ graphControlToolbar =
             [ htmlAttribute <| HA.title "Destroy graph" ]
             { label = text "✘"
             , onPress = Just DestroyGraph
+            }
+        , Input.button
+            [ htmlAttribute <| HA.title "Destroy graph" ]
+            { label = text "💾"
+            , onPress = Just SaveGraph
             }
         ]
 
