@@ -1004,7 +1004,7 @@ drawNodeElement node =
             , TypedSvg.Attributes.InPx.rx 3
             , TypedSvg.Attributes.InPx.x left
             , TypedSvg.Attributes.InPx.y top
-            , TypedSvg.Attributes.fill <| Paint Color.red
+            , TypedSvg.Attributes.fill <| Paint <| Color.rgb255 100 150 250
             , TypedSvg.Attributes.pointerEvents "none"
             , stroke <| Paint <| Color.black
             , strokeWidth 1
