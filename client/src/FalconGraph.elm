@@ -991,8 +991,6 @@ drawNodeElement node =
                             , Html.Attributes.style "display" "block"
                             , Html.Attributes.value (String.fromFloat n)
                             , Html.Attributes.disabled (state.permission /= Write)
-
-                            --, onInput (handleInput node.id name state)
                             , on "change" (handleChange node.id name state)
                             ]
                             []
@@ -1044,6 +1042,7 @@ drawNodeElement node =
             [ TypedSvg.Attributes.InPx.x (left + 3)
             , TypedSvg.Attributes.InPx.y (top + 22)
             , fontSize (Px 10)
+            , TypedSvg.Attributes.pointerEvents "none"
             ]
             [ TypedSvg.Core.text node.label.value.processor.name ]
          , text_
@@ -1051,6 +1050,7 @@ drawNodeElement node =
             , TypedSvg.Attributes.InPx.y (top + 34)
             , fontSize (Px 10)
             , TypedSvg.Attributes.fontWeight FontWeightBold
+            , TypedSvg.Attributes.pointerEvents "none"
             ]
             [ TypedSvg.Core.text node.label.value.processor.class ]
          ]

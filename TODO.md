@@ -14,7 +14,7 @@
 - [x] Scrolling and zooming the main plot
 - [x] Add "save" button to the graph display
 - [ ] Add "reset view" button to the graph display
-- [ ] Make text in graph nodes invisible to mouse events
+- [x] Make text in graph nodes invisible to mouse events
 - [ ] Change graph node background colour to something less alarming
 
 
