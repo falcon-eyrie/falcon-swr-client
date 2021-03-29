@@ -10,6 +10,7 @@ port module FalconControl exposing
     , refreshPlot
     , resources
     , start
+    , status
     , stop
     , update
     )
@@ -114,6 +115,12 @@ stop : Cmd msg
 stop =
     sendMessage <|
         message (Request [ "graph", "stop" ])
+
+
+status : Cmd msg
+status =
+    sendMessage <|
+        message (Request [ "info" ])
 
 
 destroy : Cmd msg

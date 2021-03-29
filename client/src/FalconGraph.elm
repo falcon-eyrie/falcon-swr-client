@@ -1,10 +1,12 @@
 module FalconGraph exposing
     ( FalconGraph
     , GraphMsg
+    , GraphStatus(..)
     , drawGraph
     , loadGraph
     , resize
     , saveGraph
+    , status
     , update
     )
 
@@ -131,6 +133,26 @@ type GraphMsg
     | ZoomIn
     | ZoomOut
     | StateChange Int String State
+
+
+type GraphStatus
+    = NOGRAPH
+    | CONSTRUCTING
+    | PREPARING
+    | READY
+    | STARTING
+    | PROCESSING
+    | STOPPING
+    | GRAPHERROR
+
+
+type alias FalconInfo =
+    { version : String
+    , environment : String
+    , resources : String
+    , status : GraphStatus
+    , test : Bool
+    }
 
 
 nodeWidth : Float
@@ -397,6 +419,16 @@ update msg graph =
             ( { graph | graph = updatedGraph }
             , cmdUpdateState updatedGraph nodeId stateName
             )
+
+
+status : String -> GraphStatus
+status info =
+    case Yaml.fromString decodeInfo info of
+        Ok graphInfo ->
+            graphInfo.status
+
+        Err msg ->
+            GRAPHERROR
 
 
 
@@ -1083,3 +1115,41 @@ mouseOffset graph ve =
                         |> Maybe.withDefault (vec2 0.0 0.0)
             in
             ViewNode id offset
+
+
+decodeInfo : Yaml.Decoder FalconInfo
+decodeInfo =
+    let
+        decodeGraphState : String -> GraphStatus
+        decodeGraphState state =
+            case state of
+                "NOGRAPH" ->
+                    NOGRAPH
+
+                "CONSTRUCTING" ->
+                    CONSTRUCTING
+
+                "PREPARING" ->
+                    PREPARING
+
+                "READY" ->
+                    READY
+
+                "STARTING" ->
+                    STARTING
+
+                "PROCESSING" ->
+                    PROCESSING
+
+                "STOPPING" ->
+                    STOPPING
+
+                _ ->
+                    GRAPHERROR
+    in
+    Yaml.map5 FalconInfo
+        (Yaml.field "Falcon version" Yaml.string)
+        (Yaml.field "run_environment_root" Yaml.string)
+        (Yaml.field "resource_root" Yaml.string)
+        (Yaml.field "graph_state" Yaml.string |> Yaml.map decodeGraphState)
+        (Yaml.field "default_test_flag" Yaml.bool)

@@ -141,7 +141,7 @@ pub enum ProxyMessage {
     Response(Vec<Vec<String>>),
 
     #[serde(rename = "ack")]
-    Ack(String),
+    Ack(Vec<String>),
 }
 
 #[derive(Debug, Clone)]

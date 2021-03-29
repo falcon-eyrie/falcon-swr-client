@@ -8,7 +8,7 @@ import Element.Events as Event
 import Element.Font as Font
 import Element.Input as Input
 import FalconControl as FC
-import FalconGraph as FG
+import FalconGraph as FG exposing (GraphStatus(..))
 import File exposing (File)
 import File.Select as Select
 import Html
@@ -40,7 +40,7 @@ type LogEntry
 type FalconMessage
     = Log LogEntry
     | Response ( List String, List String )
-    | Ack String
+    | Ack (List String)
     | StatusMessage Status.Actor Bool String
     | UiMessage String ( Float, Float ) ( Float, Float )
 
@@ -297,13 +297,19 @@ nativeReceive model data =
         Ok (Response response) ->
             fromResponse model response
 
-        Ok (Ack "connected") ->
-            ( { model | status = Status.update model.status Status.Falcon True "", falcon = connected model.falcon }
-            , FC.resources
+        Ok (Ack [ "connected", addr ]) ->
+            ( { model
+                | status = Status.update model.status Status.Falcon True ""
+                , falcon = Connected addr
+              }
+            , FC.status
             )
 
-        Ok (Ack "disconnected") ->
-            ( { model | status = Status.update model.status Status.Falcon False "" }
+        Ok (Ack [ "disconnected" ]) ->
+            ( { model
+                | status = Status.update model.status Status.Falcon False ""
+                , falcon = disconnect model.falcon
+              }
             , Cmd.none
             )
 
@@ -349,6 +355,19 @@ nativeReceive model data =
 fromResponse : Model -> ( List String, List String ) -> ( Model, Cmd Msg )
 fromResponse model response =
     case response of
+        ( [ "info" ], [ info ] ) ->
+            case FG.status info of
+                NOGRAPH ->
+                    ( model, FC.resources )
+
+                GRAPHERROR ->
+                    ( { model | status = Status.update model.status Status.Falcon True "Falcon is in an error state." }
+                    , Cmd.none
+                    )
+
+                _ ->
+                    ( model, FC.graphDefinition )
+
         ( [ "graph", "state" ], [ status ] ) ->
             ( { model | status = Status.update model.status Status.Falcon True status }, Cmd.none )
 
@@ -363,7 +382,7 @@ fromResponse model response =
         ( [ "graph", "destroy" ], [ status ] ) ->
             case status of
                 "OK" ->
-                    ( { model | graph = Nothing }, Cmd.none )
+                    ( { model | graph = Nothing }, FC.resources )
 
                 _ ->
                     ( model, Cmd.none )
@@ -902,7 +921,7 @@ decodeMessage =
                     Json.field "message" decodeResponseMessage
 
                 "ack" ->
-                    Json.map Ack (Json.field "message" Json.string)
+                    Json.map Ack (Json.field "message" (Json.list Json.string))
 
                 "Status" ->
                     decodeStatusMessage

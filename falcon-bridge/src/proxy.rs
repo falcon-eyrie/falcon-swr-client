@@ -59,12 +59,6 @@ impl Proxy {
         }
     }
 
-    pub fn send_parcel(&self, parcel: model::OutputParcel) {
-        if self.bcast.receiver_count() > 0 {
-            self.bcast.send(parcel).unwrap();
-        }
-    }
-
     pub async fn on_disconnect(&self, client_id: Uuid) {
         self.clients.write().await.remove(&client_id);
     }
@@ -96,11 +90,9 @@ impl Proxy {
             .for_each(|request| self.process(request, &proxy_request_tx));
 
         let fwd_responses = ReceiverStream::new(proxy_response_rx)
-            .map(|response| {
-                model::OutputParcel::new(response.to, model::ProxyMessage::Response(response.data))
-            })
+            .map(|response| model::ProxyMessage::Response(response.data))
             .for_each(|parcel| async {
-                self.send_parcel(parcel);
+                self.send(parcel).await;
             });
 
         let fwd_events = ReceiverStream::new(event_rx).for_each(|evt| self.send(evt));
@@ -125,7 +117,7 @@ impl Proxy {
             model::ClientRequest::Ping => {
                 self.send_targeted(request.client_id, model::ProxyMessage::Pong)
             }
-            model::ClientRequest::Control(ctrl) => self.process_control(request.client_id, &ctrl),
+            model::ClientRequest::Control(ctrl) => self.process_control(&ctrl).await,
             model::ClientRequest::Falcon(req) => {
                 if let Err(err) = proxy_request_tx
                     .send_timeout(
@@ -143,22 +135,22 @@ impl Proxy {
         }
     }
 
-    fn process_control(&self, client: Uuid, control: &model::ProxyControl) {
-        let op = match control {
+    async fn process_control(&self, control: &model::ProxyControl) {
+        let result: Vec<String> = match control {
             model::ProxyControl::Connect(addr) => {
                 self.falcon_client.write().unwrap().connect(&addr);
-                "connected"
+                vec![String::from("connected"), addr.to_string()]
             }
             model::ProxyControl::Disconnect => {
                 self.falcon_client.write().unwrap().disconnect();
-                "disconnected"
+                vec![String::from("disconnected")]
             }
             model::ProxyControl::Terminate => {
                 self.falcon_client.write().unwrap().terminate();
-                "terminated"
+                vec![String::from("terminated")]
             }
         };
 
-        self.send_targeted(client, model::ProxyMessage::Ack(String::from(op)));
+        self.send(model::ProxyMessage::Ack(result)).await;
     }
 }
