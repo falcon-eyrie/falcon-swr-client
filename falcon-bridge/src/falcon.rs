@@ -152,6 +152,8 @@ pub fn requests(
             }
         };
     }
+
+    info!(r#"Falcon requests thread exiting"#);
 }
 
 // This function should be run in its own thread
