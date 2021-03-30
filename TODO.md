@@ -16,6 +16,8 @@
 - [ ] Add "reset view" button to the graph display
 - [x] Make text in graph nodes invisible to mouse events
 - [x] Change graph node background colour to something less alarming
+- [ ] Windows build of the client
+- [ ] Better error handling in the bridge
 
 
 ## Later
