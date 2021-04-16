@@ -16,30 +16,14 @@ import Html
 import Html.Attributes as HA
 import Html.Events
 import Json.Decode as Json
+import LogView exposing (Msg(..))
 import Status
 import Task
 import Time exposing (toHour, toMinute, toSecond)
 
 
-type alias LogMessage =
-    { time : Time.Posix
-    , message : String
-    }
-
-
-type LogEntry
-    = DEBUG LogMessage
-    | INFO LogMessage
-    | STATE LogMessage
-    | EVENT LogMessage
-    | UPDATE LogMessage
-    | WARNING LogMessage
-    | ERROR LogMessage
-    | FATAL LogMessage
-
-
 type FalconMessage
-    = Log LogEntry
+    = Log LogView.LogMessage
     | Response ( List String, List String )
     | Ack (List String)
     | StatusMessage Status.Actor Bool String
@@ -69,7 +53,7 @@ type alias Model =
     { status : Status.Status
     , falcon : Connection
     , graph : Maybe FG.FalconGraph
-    , log : List LogEntry
+    , log : LogView.Log
     , resources : List String
     , viewportSize : { width : Int, height : Int }
     , graphArea : Window
@@ -106,7 +90,7 @@ init viewport =
             ( { status = Status.init
               , falcon = NotConnected ""
               , graph = Nothing
-              , log = []
+              , log = LogView.init Time.utc
               , resources = []
               , viewportSize = { width = truncate viewport.width, height = truncate viewport.height }
               , graphArea = Window True graphW (windowHeight viewport.height)
@@ -307,7 +291,7 @@ nativeReceive : Model -> Json.Value -> ( Model, Cmd Msg )
 nativeReceive model data =
     case Json.decodeValue decodeMessage data of
         Ok (Log log) ->
-            ( { model | log = log :: model.log }, Cmd.none )
+            ( { model | log = LogView.update (NewLogMessage log) model.log }, Cmd.none )
 
         Ok (Response response) ->
             fromResponse model response
@@ -717,64 +701,19 @@ logArea timeZone model =
             ]
          ]
             ++ (if model.logArea.displayed then
-                    [ column
+                    [ el
                         [ alignTop
                         , height fill
                         , width fill
                         , scrollbars
                         ]
-                        [ text <|
-                            String.join
-                                "\n"
-                                (List.map (logEntryToString timeZone) model.log)
-                        ]
+                        (LogView.view model.log)
                     ]
 
                 else
                     []
                )
         )
-
-
-logEntryToString : Time.Zone -> LogEntry -> String
-logEntryToString timeZone entry =
-    let
-        time : Time.Posix -> String
-        time t =
-            String.fromInt (toHour timeZone t)
-                ++ ":"
-                ++ (String.padLeft 2 '0' <| String.fromInt (toMinute timeZone t))
-                ++ ":"
-                ++ (String.padLeft 2 '0' <| String.fromInt (toSecond timeZone t))
-
-        message : String -> LogMessage -> String
-        message level msg =
-            time msg.time ++ " " ++ level ++ ": " ++ msg.message
-    in
-    case entry of
-        DEBUG msg ->
-            message "DEBUG" msg
-
-        INFO msg ->
-            message "INFO" msg
-
-        STATE msg ->
-            message "STATE" msg
-
-        EVENT msg ->
-            message "EVENT" msg
-
-        UPDATE msg ->
-            message "UPDATE" msg
-
-        WARNING msg ->
-            message "WARNING" msg
-
-        ERROR msg ->
-            message "ERROR" msg
-
-        FATAL msg ->
-            message "FATAL" msg
 
 
 displayResource : Model -> Element Msg
@@ -982,33 +921,35 @@ decodeResponseMessage =
 
 decodeLogMessage : Json.Decoder FalconMessage
 decodeLogMessage =
-    let
-        logLevels =
-            Dict.fromList
-                [ ( "DEBUG", DEBUG )
-                , ( "INFO", INFO )
-                , ( "STATE", STATE )
-                , ( "EVENT", EVENT )
-                , ( "UPDATE", UPDATE )
-                , ( "WARNING", WARNING )
-                , ( "ERROR", ERROR )
-                , ( "FATAL", FATAL )
-                ]
+    -- let
+    --     logLevels =
+    --         Dict.fromList
+    --             [ ( "DEBUG", DEBUG )
+    --             , ( "INFO", INFO )
+    --             , ( "STATE", STATE )
+    --             , ( "EVENT", EVENT )
+    --             , ( "UPDATE", UPDATE )
+    --             , ( "WARNING", WARNING )
+    --             , ( "ERROR", ERROR )
+    --             , ( "FATAL", FATAL )
+    --             ]
+    --     entry : String -> Json.Decoder LogEntry
+    --     entry lvl =
+    --         case Dict.get lvl logLevels of
+    --             Just ctor ->
+    --                 Json.map ctor
+    --                     (Json.map2 LogMessage
+    --                         (Json.map Time.millisToPosix (Json.field "timestamp" Json.int))
+    --                         (Json.field "message" Json.string)
+    --                     )
+    --             Nothing ->
+    --                 Json.fail "Unknown log level"
+    -- in
+    Json.map Log LogView.decode
 
-        entry : String -> Json.Decoder LogEntry
-        entry lvl =
-            case Dict.get lvl logLevels of
-                Just ctor ->
-                    Json.map ctor
-                        (Json.map2 LogMessage
-                            (Json.map Time.millisToPosix (Json.field "timestamp" Json.int))
-                            (Json.field "message" Json.string)
-                        )
 
-                Nothing ->
-                    Json.fail "Unknown log level"
-    in
-    Json.map Log (Json.field "level" Json.string |> Json.andThen entry)
+
+--(Json.field "level" Json.string |> Json.andThen entry)
 
 
 decodeStatusMessage : Json.Decoder FalconMessage

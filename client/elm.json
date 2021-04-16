@@ -26,7 +26,9 @@
             "folkertdev/svg-path-lowlevel": "3.0.0",
             "gampleman/elm-visualization": "2.1.2",
             "mdgriffith/elm-ui": "1.1.8",
-            "mpizenberg/elm-pointer-events": "4.0.2"
+            "mpizenberg/elm-pointer-events": "4.0.2",
+            "phollyer/elm-ui-colors": "3.0.0",
+            "pzp1997/assoc-list": "1.0.0"
         },
         "indirect": {
             "avh4/elm-fifo": "1.0.4",
