@@ -711,10 +711,10 @@ decodeState =
         (Yaml.map2 State
             (Yaml.field "value" <|
                 Yaml.oneOf
-                    [ Yaml.int
-                        |> Yaml.map (\v -> Boolean <| not (v == 0))
-                    , Yaml.float
-                        |> Yaml.map (\v -> Number v)
+                    [ Yaml.float
+                        |> Yaml.map Number
+                    , Yaml.bool
+                        |> Yaml.map Boolean
                     ]
             )
             (Yaml.field "permission" Yaml.string |> Yaml.map permission)
