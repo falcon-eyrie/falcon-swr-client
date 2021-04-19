@@ -610,7 +610,13 @@ decodeFalconGraph =
                     Yaml.succeed <| Maybe.withDefault Dict.empty opt
                 )
         )
-        (Yaml.at [ "falcon", "version" ] Yaml.float)
+        (Yaml.at [ "falcon", "version" ]
+            (Yaml.oneOf
+                [ Yaml.string
+                , Yaml.int |> Yaml.map String.fromInt
+                ]
+            )
+        )
 
 
 decodeConnections : Yaml.Decoder (List ( FalconConnector, FalconConnector ))
@@ -1006,7 +1012,7 @@ drawNodeElement node =
         ([ rect
             -- Main node body
             [ TypedSvg.Attributes.InPx.width width
-            , TypedSvg.Attributes.InPx.height node.label.value.height
+            , TypedSvg.Attributes.InPx.height (node.label.value.height + 5)
             , TypedSvg.Attributes.InPx.rx 3
             , TypedSvg.Attributes.InPx.x left
             , TypedSvg.Attributes.InPx.y top
