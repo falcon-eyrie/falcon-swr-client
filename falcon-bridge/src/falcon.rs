@@ -228,7 +228,7 @@ pub fn subscribe(client: Arc<RwLock<FalconClient>>, tx: mpsc::Sender<ProxyMessag
                             debug!("Received {} events.", events.len());
                             let res = tx.blocking_send(ProxyMessage::Events(FalconEvents {
                                 target: String::from("main"),
-                                events: downsample(10, events),
+                                events: downsample(50, events),
                             }));
 
                             if let Err(e) = res {

@@ -23,13 +23,13 @@
 - [x] Change graph node background colour to something less alarming
 
 ## Alpha 2 (22-Apr)
-- [ ] Release build does not display the client
+- [x] Release build does not display the client
 - [ ] Graph view resizing is unreliable
 - [ ] Better error handling in the bridge (lock up when falcon crashes, no abort(),)
-- [ ] Make the log messages more pretty and filterable
+- [x] Make the log messages more pretty and filterable
 - [ ] Refresh view on plot deletes all data. This should be another button.
 - [ ] Real-time scroll on the plot breaks when user pans plot.
-- [ ] MINOR: Make the resources list prettier (keep only graph:// is fine)
+- [x] MINOR: Make the resources list prettier (keep only graph:// is fine)
 - [ ] Developer documentation
   - How to build with and without docker
   - Module programmers documentation
