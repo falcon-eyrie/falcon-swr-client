@@ -1,5 +1,6 @@
 module TestGraphDecoding exposing (suite)
 
+import Debug
 import Dict
 import Expect
 import FalconGraph exposing (FalconGraph, loadGraph)
@@ -13,7 +14,7 @@ simpleGraph : String
 simpleGraph =
     """
 falcon:
-  version: 1.0
+  version: 1
 graph:
   processors:
     source:
@@ -33,7 +34,7 @@ graphFragment : String
 graphFragment =
     """
 falcon:
-  version: 1.0
+  version: 1
 graph:
   processors:
     source:
@@ -55,7 +56,7 @@ misoFragment : String
 misoFragment =
     """
 falcon:
-  version: 1.0
+  version: 1
 graph:
   processors:
     upstream (1-2):
@@ -73,7 +74,7 @@ fullGraphText : String
 fullGraphText =
     """
 falcon:
-  version: 1.0
+  version: 1
 graph:
    processors:
         source:
@@ -201,11 +202,11 @@ graph:
           description: ""
         stream-events:
           permission: W
-          value: 1
+          value: true
           description: ""
         stream-statistics:
           permission: W
-          value: 0
+          value: false
           description: ""
       class: RippleDetector
     eventfilter:
@@ -324,7 +325,7 @@ suite =
         [ test "simple size" <|
             \_ ->
                 Expect.equal 2 <|
-                    Maybe.withDefault 0 <|
+                    Maybe.withDefault -1 <|
                         Maybe.map (Graph.size << .graph) simple
         , test "complex size" <|
             \_ ->
