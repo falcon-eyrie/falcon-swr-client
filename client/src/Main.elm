@@ -1,7 +1,6 @@
 module Main exposing (main)
 
 import Browser
-import Dict
 import Element exposing (..)
 import Element.Background as Background
 import Element.Events as Event
@@ -19,7 +18,7 @@ import Json.Decode as Json
 import LogView exposing (Msg(..))
 import Status
 import Task
-import Time exposing (toHour, toMinute, toSecond)
+import Time
 
 
 type FalconMessage
@@ -389,7 +388,7 @@ fromResponse model response =
         ( [ "graph", "yaml" ], [ yaml ] ) ->
             ( guiLoadGraph model yaml, Cmd.none )
 
-        ( [ "resources", "list" ], resources ) ->
+        ( [ "resources", "list", "graphs" ], resources ) ->
             ( { model
                 | resources =
                     List.map

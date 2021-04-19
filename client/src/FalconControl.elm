@@ -96,7 +96,7 @@ disconnect =
 resources : Cmd msg
 resources =
     sendMessage <|
-        message (Request [ "resources", "list" ])
+        message (Request [ "resources", "list", "graphs" ])
 
 
 getGraph : String -> Cmd msg
