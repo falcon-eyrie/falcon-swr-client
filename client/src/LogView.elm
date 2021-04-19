@@ -111,28 +111,25 @@ view log =
         , height fill
         , width fill
         , scrollbars
+        , spacingXY 15 3
         ]
         { data = log.messages
         , columns =
-            [ { header = text "Level"
+            [ { header = el [ Font.bold ] (text "Level")
               , width = fill
               , view = labelWidget
               }
-            , { header = text "Time"
+            , { header = el [ Font.bold ] (text "Time")
               , width = fill
               , view = timeWidget log.timezone
               }
-            , { header = text "Message"
+            , { header = el [ Font.bold ] (text "Message")
               , width = fill
               , view =
                     \msg -> text msg.message
               }
             ]
         }
-
-
-
--- (List.map (showLogMessage log.timezone) log.messages)
 
 
 colours : Dict LogLevel LogColour
