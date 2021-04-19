@@ -33,11 +33,20 @@ class EventPlot extends HTMLElement {
         }
     }
 
-    refresh(): void {
+    clear(): void {
         if (this.chart && this.chart.data.datasets) {
             this.chart.data.datasets[0].data = [];
             this.chart.data.datasets[1].data = [];
             this.chart.update();
+        }
+    }
+
+    // Reset pan and zoom
+    reset(): void {
+        if (this.chart !== undefined) {
+            this.chart.options = initOptions();
+            // @ts-expect-error: 'preservation' is added by the streaming plugin, so it's not on the default type.
+            this.chart.update({ preservation: true });
         }
     }
 
@@ -61,6 +70,7 @@ class EventPlot extends HTMLElement {
             });
 
             this.chart.options.plugins.streaming.delay = moment().diff(thresholds[thresholds.length - 1].x);
+            console.log(`Calculated delay: ${this.chart.options.plugins.streaming.delay}`);
 
             Array.prototype.push.apply(this.chart.data.datasets[0].data, stats);
             Array.prototype.push.apply(this.chart.data.datasets[1].data, thresholds);
@@ -76,50 +86,7 @@ class EventPlot extends HTMLElement {
             this.chart = new Chart(ctx, {
                 type: 'line',
                 data: this.chartData(),
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    title: {
-                        display: false,
-                    },
-                    scales: {
-                        xAxes: [
-                            {
-                                type: 'realtime',
-                            },
-                        ],
-                    },
-                    plugins: {
-                        zoom: {
-                            pan: {
-                                enabled: true,
-                                speed: 1,
-                                mode: 'x',
-                                rangeMin: {
-                                    x: null,
-                                },
-                                rangeMax: {
-                                    x: null,
-                                },
-                            },
-                            zoom: {
-                                enabled: true,
-                                mode: 'x',
-                                rangeMin: {
-                                    x: null,
-                                },
-                                rangeMax: {
-                                    x: null,
-                                },
-                            },
-                        },
-                        streaming: {
-                            duration: 30000,
-                            ttl: 720000,
-                            frameRate: 3,
-                        },
-                    },
-                },
+                options: initOptions(),
             });
 
             this.name = this.getAttribute('name') || '';
@@ -169,6 +136,54 @@ class EventPlot extends HTMLElement {
         }
     }
 }
+
+const initOptions = () => {
+    return {
+        responsive: true,
+        maintainAspectRatio: false,
+        title: {
+            display: false,
+        },
+        scales: {
+            xAxes: [
+                {
+                    type: 'realtime',
+                },
+            ],
+        },
+        plugins: {
+            zoom: {
+                pan: {
+                    enabled: true,
+                    speed: 1,
+                    mode: 'x',
+                    rangeMin: {
+                        x: null,
+                    },
+                    rangeMax: {
+                        x: null,
+                    },
+                },
+                zoom: {
+                    enabled: true,
+                    mode: 'x',
+                    rangeMin: {
+                        x: null,
+                    },
+                    rangeMax: {
+                        x: null,
+                    },
+                },
+            },
+            streaming: {
+                delay: 0,
+                duration: 30000,
+                ttl: 720000,
+                frameRate: 3,
+            },
+        },
+    };
+};
 
 declare global {
     interface HTMLElementTagNameMap {

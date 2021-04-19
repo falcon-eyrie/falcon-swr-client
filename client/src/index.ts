@@ -53,8 +53,11 @@ app.ports.sendMessage.subscribe((message: string[]) => {
             case 'pause':
                 chartdata[message[2]].pause();
                 break;
-            case 'refresh':
-                chartdata[message[2]].refresh();
+            case 'clear':
+                chartdata[message[2]].clear();
+                break;
+            case 'reset':
+                chartdata[message[2]].reset();
                 break;
         }
     }

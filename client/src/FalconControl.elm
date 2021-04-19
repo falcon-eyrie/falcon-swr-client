@@ -1,5 +1,6 @@
 port module FalconControl exposing
     ( build
+    , clearPlot
     , connect
     , destroy
     , disconnect
@@ -7,7 +8,7 @@ port module FalconControl exposing
     , graphDefinition
     , pausePlot
     , receiveMessage
-    , refreshPlot
+    , resetPlot
     , resources
     , start
     , status
@@ -147,10 +148,16 @@ pausePlot plot =
         Encode.list Encode.string [ "plot", "pause", plot ]
 
 
-refreshPlot : String -> Cmd msg
-refreshPlot plot =
+clearPlot : String -> Cmd msg
+clearPlot plot =
     sendMessage <|
-        Encode.list Encode.string [ "plot", "refresh", plot ]
+        Encode.list Encode.string [ "plot", "clear", plot ]
+
+
+resetPlot : String -> Cmd msg
+resetPlot plot =
+    sendMessage <|
+        Encode.list Encode.string [ "plot", "reset", plot ]
 
 
 

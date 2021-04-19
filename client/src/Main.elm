@@ -79,7 +79,8 @@ type Msg
     | ResetGraphView
     | ToggleDisplay UserInterface
     | PausePlot String
-    | RefreshPlot String
+    | ClearPlot String
+    | ResetPlot String
 
 
 init : { width : Float, height : Float } -> ( Model, Cmd Msg )
@@ -189,8 +190,11 @@ update msg model =
         PausePlot plot ->
             ( { model | plotPaused = not model.plotPaused }, FC.pausePlot plot )
 
-        RefreshPlot plot ->
-            ( model, FC.refreshPlot plot )
+        ClearPlot plot ->
+            ( model, FC.clearPlot plot )
+
+        ResetPlot plot ->
+            ( model, FC.resetPlot plot )
 
 
 updateWindowDisplay : Model -> UserInterface -> List Window
@@ -656,9 +660,17 @@ mainPlot model =
             , Input.button
                 [ centerX
                 , centerY
-                , htmlAttribute <| HA.title "Refresh plot"
+                , htmlAttribute <| HA.title "Clear plot"
                 ]
-                { label = text "🔁", onPress = Just (RefreshPlot "main") }
+                { label = text "✘", onPress = Just (ClearPlot "main") }
+
+            -- Just (ClearPlot "main") }
+            , Input.button
+                [ centerX
+                , centerY
+                , htmlAttribute <| HA.title "Reset pan and zoom"
+                ]
+                { label = text "🔁", onPress = Just (ResetPlot "main") }
             ]
         , html <|
             Html.node "event-plot"
