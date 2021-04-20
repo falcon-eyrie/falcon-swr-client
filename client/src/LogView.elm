@@ -6,6 +6,7 @@ import Element exposing (..)
 import Element.Background as Background
 import Element.Border as Border
 import Element.Font as Font
+import Element.Input as Input
 import Json.Decode as Json
 import Time exposing (toHour, toMinute, toSecond)
 
@@ -87,7 +88,7 @@ decode =
 
 init : Time.Zone -> Log
 init tz =
-    Log [] tz []
+    Log [ DEBUG, INFO, STATE, EVENT, UPDATE, WARNING, ERROR, FATAL ] tz []
 
 
 update : Msg -> Log -> Log
@@ -104,32 +105,61 @@ update msg log =
                 { log | filter = filter :: log.filter }
 
 
-view : Log -> Element msg
+logfilter : List LogLevel -> Element Msg
+logfilter filters =
+    let
+        allFilters : List LogLevel
+        allFilters =
+            [ DEBUG, INFO, STATE, EVENT, UPDATE, WARNING, ERROR, FATAL ]
+    in
+    wrappedRow
+        [ width fill ]
+        (List.map
+            (\l ->
+                Input.checkbox
+                    []
+                    { onChange = always (LogFilterToggle l)
+                    , icon = Input.defaultCheckbox
+                    , checked = List.member l filters
+                    , label = Input.labelRight [] (text (showLogLevel l))
+                    }
+            )
+            allFilters
+        )
+
+
+view : Log -> Element Msg
 view log =
-    table
-        [ alignTop
-        , height fill
+    column
+        [ height fill
         , width fill
-        , scrollbars
-        , spacingXY 15 3
         ]
-        { data = log.messages
-        , columns =
-            [ { header = el [ Font.bold ] (text "Level")
-              , width = fill
-              , view = labelWidget
-              }
-            , { header = el [ Font.bold ] (text "Time")
-              , width = fill
-              , view = timeWidget log.timezone
-              }
-            , { header = el [ Font.bold ] (text "Message")
-              , width = fill
-              , view =
-                    \msg -> text msg.message
-              }
+        [ logfilter log.filter
+        , table
+            [ alignTop
+            , height fill
+            , width fill
+            , scrollbars
+            , spacingXY 15 3
             ]
-        }
+            { data = log.messages |> List.filter (\m -> List.member m.level log.filter)
+            , columns =
+                [ { header = el [ Font.bold ] (text "Level")
+                  , width = fill
+                  , view = labelWidget
+                  }
+                , { header = el [ Font.bold ] (text "Time")
+                  , width = fill
+                  , view = timeWidget log.timezone
+                  }
+                , { header = el [ Font.bold ] (text "Message")
+                  , width = fill
+                  , view =
+                        \msg -> text msg.message
+                  }
+                ]
+            }
+        ]
 
 
 colours : Dict LogLevel LogColour

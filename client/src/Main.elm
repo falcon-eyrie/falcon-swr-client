@@ -68,6 +68,7 @@ type Msg
     | YamlLoaded String
     | Recv Json.Value
     | GraphControl FG.GraphMsg
+    | LogControl LogView.Msg
     | ChangeServerInput String
     | Connect
     | Disconnect
@@ -128,6 +129,9 @@ update msg model =
 
                 _ ->
                     ( model, Cmd.none )
+
+        LogControl logMsg ->
+            ( { model | log = LogView.update logMsg model.log }, Cmd.none )
 
         ChangeServerInput addrs ->
             ( { model | falcon = NotConnected addrs }, Cmd.none )
@@ -718,7 +722,9 @@ logArea timeZone model =
                         , width fill
                         , scrollbars
                         ]
-                        (LogView.view model.log)
+                        (LogView.view model.log
+                            |> map LogControl
+                        )
                     ]
 
                 else
