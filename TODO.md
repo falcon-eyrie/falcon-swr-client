@@ -24,7 +24,7 @@
 
 ## Alpha 2 (22-Apr)
 - [x] Release build does not display the client
-- [ ] Graph view resizing is unreliable
+- [x] Graph view resizing is unreliable
 - [ ] Better error handling in the bridge (lock up when falcon crashes, no abort(),)
 - [x] Make the log messages more pretty and filterable
 - [x] Refresh view on plot deletes all data. This should be another button.

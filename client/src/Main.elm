@@ -184,6 +184,7 @@ update msg model =
                         | graphArea = graphWindow
                         , plotArea = plotWindow
                         , logArea = logWindow
+                        , graph = Maybe.map (FG.resize (toFloat graphWindow.width) (toFloat graphWindow.height)) model.graph
                       }
                     , Cmd.none
                     )
