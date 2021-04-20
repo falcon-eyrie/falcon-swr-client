@@ -44,40 +44,6 @@
   - (debug info, ...)
   - (timestamp, ripple detection ignored | filtered | ... )
 
-### Discussion on data stream protocol
-A (0): (time since exp start, signal, thresh)
-B (1) : (abs timestamp, ...)
-C (2):( debug info, ...)
-D (3): (timestamp, ripple detection ignored | filtered | ... )
-
-AAAAAAA B AAAAA BBB AAAAA
-
-[HEADER: (type+size)| [i1], [i2], ...]
-
-struct formatA {
-   packet_interpretation_byte (pib): u8, 0
-   timestamp: u64,
-   signal: f32,
-   threshold: f32,
-}
-
-struct formatB {
-   packet_interpretation_byte (pib): u8,1
-   timestamp: u64,
-   data: u32,
-}
-
-struct formatC {
-   packet_interpretation_byte (pib): u8, 2
-   processor: [char; 10],
-   data: f32,
-}
-
-[structA, structA, structB, structA, structC, ...]
-
-
-[{pib: 1, timestamp: 398547645, data: 3958763}, {pib: 0, ts: 93857q23, s: 394587, t: 43659435867}...]
-
 ## Beta 2 (1-Jun)
 - [ ] Add in interactive markers for (filterd | dropped | stimulation) events that can be clicked and zoomed. Maybe in a
       seperate plot. These markers should be filterable.
@@ -85,7 +51,7 @@ struct formatC {
 - [ ] JOSS draft paper.
 
 ## Nice to have
-- [ ] Windows build of the client
+- [-] Windows build of the client [WONTFIX; too difficult to cross compile a windows binary with libzmq]
 
 
 
