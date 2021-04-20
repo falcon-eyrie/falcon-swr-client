@@ -414,7 +414,7 @@ fromResponse model response =
             )
 
         ( [ "resources", "graphs", _ ], [ graph ] ) ->
-            ( guiLoadGraph model graph, Cmd.none )
+            ( model, FC.build graph )
 
         _ ->
             ( model, Cmd.none )
