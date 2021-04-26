@@ -1,4 +1,4 @@
-<img src="doc/images/screenshot.png" alt="Falcon GUI Client Screenshot" width="300"/>
+![Falcon GUI Client Screenshot](doc/images/screenshot.png)
 
 # Falcon Client GUI for Ripple Detection
 
