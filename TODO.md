@@ -30,9 +30,9 @@
 - [x] Refresh view on plot deletes all data. This should be another button.
 - [x] Real-time scroll on the plot breaks when user pans plot.
 - [x] MINOR: Make the resources list prettier (keep only graph:// is fine)
-- [ ] Developer documentation
-  - How to build with and without docker
-  - Module programmers documentation
+- [-] Developer documentation
+  - [x] How to build with and without docker
+  - [ ] Module programmers documentation
 
 ## Beta 1 (6-May)
 - [ ] Modify static options before building the graph (rebuild when user clicks START)
