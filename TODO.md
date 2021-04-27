@@ -25,7 +25,7 @@
 ## Alpha 2 (22-Apr)
 - [x] Release build does not display the client
 - [x] Graph view resizing is unreliable
-- [ ] Better error handling in the bridge (lock up when falcon crashes, no abort(),)
+- [x] Better error handling in the bridge (lock up when falcon crashes, no abort(),)
 - [x] Make the log messages more pretty and filterable
 - [x] Refresh view on plot deletes all data. This should be another button.
 - [x] Real-time scroll on the plot breaks when user pans plot.
@@ -33,6 +33,7 @@
 - [-] Developer documentation
   - [x] How to build with and without docker
   - [ ] Module programmers documentation
+- [ ] Tests
 
 ## Beta 1 (6-May)
 - [ ] Modify static options before building the graph (rebuild when user clicks START)
