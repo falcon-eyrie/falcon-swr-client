@@ -40,20 +40,12 @@ pub fn downsample(buckets: usize, events: Vec<FalconSignal>) -> Vec<FalconSignal
             vec![
                 chunk
                     .iter()
-                    .max_by(|x, y| {
-                        x.signal.partial_cmp(&y.signal).expect(
-                            format!("No ordering between {} and {}", x.signal, y.signal).as_str(),
-                        )
-                    })
+                    .max_by(|x, y| x.signal.partial_cmp(&y.signal).unwrap())
                     .unwrap_or(&Default::default())
                     .clone(),
                 chunk
                     .iter()
-                    .min_by(|x, y| {
-                        x.signal.partial_cmp(&y.signal).expect(
-                            format!("No ordering between {} and {}", x.signal, y.signal).as_str(),
-                        )
-                    })
+                    .min_by(|x, y| x.signal.partial_cmp(&y.signal).unwrap())
                     .unwrap_or(&Default::default())
                     .clone(),
             ]
@@ -79,7 +71,7 @@ impl TryFrom<&Vec<String>> for FalconLog {
             Ok(datetime) => Ok(FalconLog {
                 level: data[0].clone(),
                 timestamp: datetime.timestamp() * 1000,
-                message: data[2].clone(),
+                message: data.get(2).unwrap_or(&String::from("")).to_string(),
             }),
 
             Err(err) => Err(format!("Cannot parse timestamp {}: {}", data[1], err)),

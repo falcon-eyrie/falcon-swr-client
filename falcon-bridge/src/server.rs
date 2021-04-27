@@ -89,15 +89,13 @@ impl Server {
         let client = Client::new();
 
         // TODO: This is temporary while Streams are being stabilised in std
-        let client_receiver = stream_subscription(Box::new(proxy.subscribe(client.id).await));
+        let client_receiver = stream_subscription(proxy.subscribe(client.id).await);
         let (ws_sink, ws_source) = web_socket.split();
 
         debug!("Client {} connected", client.id);
 
         let reading = client.read_input(ws_source).try_for_each(|message| async {
-            proxy_sender
-                .send(message)
-                .map_err(|err| error::Error::from(err))
+            proxy_sender.send(message).map_err(error::Error::from)
         });
 
         let (tx, rx) = mpsc::unbounded_channel();
@@ -105,9 +103,7 @@ impl Server {
 
         let writing = client
             .write_output(client_receiver)
-            .try_for_each(|message| async {
-                tx.send(Ok(message)).map_err(|err| error::Error::from(err))
-            });
+            .try_for_each(|message| async { tx.send(Ok(message)).map_err(error::Error::from) });
 
         if let Err(err) = tokio::select! {
             result = reading => result,
@@ -122,12 +118,11 @@ impl Server {
 }
 
 fn stream_subscription(
-    subscription: Box<broadcast::Receiver<model::OutputParcel>>,
+    mut subscription: broadcast::Receiver<model::OutputParcel>,
 ) -> impl Stream<Item = result::Result<model::OutputParcel, broadcast::error::RecvError>> {
-    let mut subs = *subscription;
     try_stream! {
         loop {
-            let item = subs.recv().await?;
+            let item = subscription.recv().await?;
             yield item;
         }
     }

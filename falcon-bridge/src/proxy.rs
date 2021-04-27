@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync;
 
 use futures::StreamExt;
-use log::error;
+use log::{debug, error};
 use tokio::sync::mpsc;
 use tokio::sync::{broadcast, RwLock};
 use tokio::task;
@@ -54,7 +54,7 @@ impl Proxy {
     pub fn send_targeted(&self, client_id: Uuid, message: model::ProxyMessage) {
         if self.bcast.receiver_count() > 0 {
             self.bcast
-                .send(model::OutputParcel::new(client_id.clone(), message.clone()))
+                .send(model::OutputParcel::new(client_id, message))
                 .unwrap();
         }
     }
@@ -105,7 +105,13 @@ impl Proxy {
     }
 
     pub async fn terminate(&self) {
-        self.falcon_client.write().unwrap().terminate();
+        debug!("Trying to terminate Falcon connections");
+        if let Ok(mut client) = self.falcon_client.write() {
+            client.terminate();
+            debug!("Terminated Falcon connections");
+        } else {
+            error!("Could not acquire lock on client");
+        }
     }
 
     async fn process(

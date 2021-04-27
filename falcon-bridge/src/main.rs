@@ -7,7 +7,6 @@ mod server;
 
 use log::error as log_error;
 use tokio::time;
-use webbrowser;
 
 #[tokio::main]
 async fn main() {
@@ -16,9 +15,8 @@ async fn main() {
 
     tokio::spawn(async {
         time::sleep(time::Duration::from_secs(1)).await;
-        match webbrowser::open("http://localhost:7778/") {
-            Err(err) => log_error!("Unable to launch browser: {}", err),
-            Ok(_) => (),
+        if let Err(err) = webbrowser::open("http://localhost:7778/") {
+            log_error!("Unable to launch browser: {}", err);
         }
     });
 

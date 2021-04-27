@@ -4,14 +4,14 @@ use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
 
-use log::{debug, error, info};
+use log::{debug, error, info, trace};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use crate::model::{downsample, FalconEvents, FalconLog, FalconSignal, ProxyMessage};
 
-const REQ_POLL_TIMEOUT: i64 = -1; // wait forever
+const REQ_POLL_TIMEOUT: i64 = 1500; // ms
 const SUB_POLL_TIMEOUT: i64 = 150; // ms
 const SLEEP_TIMEOUT: u64 = 150; // ms
 
@@ -43,9 +43,6 @@ impl FalconClient {
         // INFO: The failure modes for socket creation are
         //       terminal so I'm fine with panicing if
         //       they happen. See: http://api.zeromq.org/master:zmq-socket#toc26
-        // TODO: Threads own their own sockets but DO NOT
-        //       do any connect()/disconnect() error handling.
-        //       This needs to be fixed.
 
         FalconClient {
             context: zmq::Context::new(),
@@ -55,18 +52,15 @@ impl FalconClient {
         }
     }
 
-    pub fn connect(&mut self, address: &String) {
+    pub fn connect(&mut self, address: &str) {
         self.server_address = match self.server_address.clone() {
             Some(addr) => Some(addr),
-            None => Some(address.clone()),
+            None => Some(address.to_string()),
         }
     }
 
     pub fn disconnect(&mut self) {
-        self.server_address = match self.server_address {
-            Some(_) => None,
-            None => None,
-        }
+        self.server_address = None;
     }
 
     pub fn terminate(&mut self) {
@@ -94,12 +88,15 @@ pub fn requests(
                 match &client.read().unwrap().server_address {
                     Some(addr) => {
                         if !connected {
-                            socket
-                                .connect(format!("tcp://{}:{}", addr, REQUEST_PORT).as_str())
-                                .unwrap();
-                            debug!("Connected to tcp://{}:{}", addr, REQUEST_PORT);
-                            connected = true;
-                            address = addr.clone();
+                            if let Ok(()) =
+                                socket.connect(format!("tcp://{}:{}", addr, REQUEST_PORT).as_str())
+                            {
+                                debug!("Connected to tcp://{}:{}", addr, REQUEST_PORT);
+                                connected = true;
+                                address = addr.clone();
+                            } else {
+                                error!("Could not connect to tcp://{}:{}", addr, REQUEST_PORT);
+                            }
                         }
 
                         loop {
@@ -108,7 +105,7 @@ pub fn requests(
                             match socket.send_multipart(req.data.iter(), 0) {
                                 Ok(_) => match socket.poll(zmq::POLLIN, REQ_POLL_TIMEOUT) {
                                     Ok(1) => {
-                                        tx.blocking_send(FalconResponse {
+                                        let response = FalconResponse {
                                             to: req.from,
                                             data: vec![
                                                 req.data,
@@ -119,15 +116,17 @@ pub fn requests(
                                                     .map(|part| String::from_utf8(part).unwrap())
                                                     .collect(),
                                             ],
-                                        })
-                                        .unwrap();
+                                        };
+                                        trace!("Forwarding response: {:?}", response);
+
+                                        tx.blocking_send(response).unwrap();
                                         break;
                                     }
 
                                     otherwise => error!("No response received: {:?}", otherwise),
                                 },
                                 Err(msg) => {
-                                    error!("Failed to send {}", msg);
+                                    error!("Failed to send: {}", msg);
                                     break;
                                 }
                             };
@@ -136,10 +135,17 @@ pub fn requests(
 
                     None => {
                         if connected {
-                            socket
+                            if let Err(err) = socket
                                 .disconnect(format!("tcp://{}:{}", address, REQUEST_PORT).as_str())
-                                .unwrap();
-                            connected = false;
+                            {
+                                error!(
+                                    "Could not disconnect from tcp://{}:{} --> {:?}",
+                                    address, REQUEST_PORT, err
+                                );
+                            } else {
+                                connected = false;
+                                debug!("Disconnected from tcp://{}:{}", address, REQUEST_PORT);
+                            }
                         }
                     }
                 }
@@ -174,31 +180,51 @@ pub fn subscribe(client: Arc<RwLock<FalconClient>>, tx: mpsc::Sender<ProxyMessag
         match &client.read().unwrap().server_address {
             None => {
                 if connected {
-                    logging
-                        .disconnect(format!("tcp://{}:{}", address, LOG_PORT).as_str())
-                        .unwrap();
-                    ev.disconnect(format!("tcp://{}:{}", address, EVENT_PORT).as_str())
-                        .unwrap();
-                    debug!("Disonnected from tcp://{}:{}", address, EVENT_PORT);
-                    connected = false;
+                    if let Err(err) =
+                        logging.disconnect(format!("tcp://{}:{}", address, LOG_PORT).as_str())
+                    {
+                        error!(
+                            "Could not disconnect from logging subscription tcp://{}:{} --> {:?}",
+                            address, LOG_PORT, err
+                        );
+                    } else if let Err(err) =
+                        ev.disconnect(format!("tcp://{}:{}", address, EVENT_PORT).as_str())
+                    {
+                        error!(
+                            "Could not disconnect from event subscription tcp://{}:{} --> {:?}",
+                            address, LOG_PORT, err
+                        );
+                    } else {
+                        connected = false;
+                        debug!("Disonnected from tcp://{}:{}", address, EVENT_PORT);
+                    }
                 }
                 thread::sleep(Duration::from_millis(SLEEP_TIMEOUT));
             }
             Some(addr) => {
                 if !connected {
-                    logging
-                        .connect(format!("tcp://{}:{}", addr, LOG_PORT).as_str())
-                        .unwrap();
-                    logging.set_subscribe(b"").unwrap();
-
-                    ev.connect(format!("tcp://{}:{}", addr, EVENT_PORT).as_str())
-                        .unwrap();
-                    ev.set_subscribe(b"").unwrap();
-
-                    debug!("Connected to tcp://{}:{}", addr, LOG_PORT);
-                    debug!("Connected to tcp://{}:{}", addr, EVENT_PORT);
-                    connected = true;
-                    address = addr.clone();
+                    if let Err(err) =
+                        logging.connect(format!("tcp://{}:{}", addr, LOG_PORT).as_str())
+                    {
+                        error!(
+                            "Could not connect to logging subscription tcp://{}:{} --> {:?}",
+                            addr, LOG_PORT, err
+                        );
+                    } else if let Err(err) =
+                        ev.connect(format!("tcp://{}:{}", addr, EVENT_PORT).as_str())
+                    {
+                        error!(
+                            "Could not connect to event subscription tcp://{}:{} --> {:?}",
+                            addr, EVENT_PORT, err
+                        );
+                    } else {
+                        logging.set_subscribe(b"").unwrap();
+                        ev.set_subscribe(b"").unwrap();
+                        debug!("Connected to tcp://{}:{}", addr, LOG_PORT);
+                        debug!("Connected to tcp://{}:{}", addr, EVENT_PORT);
+                        connected = true;
+                        address = addr.clone();
+                    }
                 }
 
                 match zmq::poll(&mut poll_items, SUB_POLL_TIMEOUT) {
