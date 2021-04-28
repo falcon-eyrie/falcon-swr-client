@@ -11,7 +11,7 @@ client/dist/index.html: client/src/client.ts client/src/constants.ts client/src/
 
 falcon-swr-client: falcon-bridge/src/client.rs falcon-bridge/src/error.rs falcon-bridge/src/falcon.rs falcon-bridge/src/main.rs falcon-bridge/src/model.rs falcon-bridge/src/proxy.rs falcon-bridge/src/server.rs client/dist/index.html
 	cp client/dist/index.html falcon-bridge/src/index.html
-	cd falcon-bridge && cargo build --release
+	cd falcon-bridge && cargo build --release && strip target/release/falcon-bridge
 	cp falcon-bridge/target/release/falcon-bridge falcon-swr-client
 
 bridge-docs.txz:
