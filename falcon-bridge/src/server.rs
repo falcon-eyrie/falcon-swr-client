@@ -1,3 +1,18 @@
+//! Webserver for serving the GUI over HTTP and connecting the WebSocket.
+//!
+//! This module spawns a webserver which responds with the client GUI
+//! on all paths except `/bridge` which is the [WebSocket] path.
+//! `Server` is parameterised by the port number on which to listen
+//! for connections.
+//!
+//! # Examples
+//! ```
+//! let server = server::Server::new(7778);
+//! server.run().await;
+//! ```
+//!
+//! [WebSocket]: https://en.wikipedia.org/wiki/WebSocket
+
 use std::result;
 use std::sync::Arc;
 
@@ -31,6 +46,8 @@ impl Server {
     }
 
     pub async fn run(&self) {
+        // proxy_receiver is given to the Proxy. All clients send messages on this
+        // channel to the Proxy.
         let (proxy_sender, proxy_receiver) = mpsc::unbounded_channel::<model::InputParcel>();
         let proxy = self.proxy.clone();
 
@@ -63,7 +80,6 @@ impl Server {
             .allow_methods(vec!["GET"]);
 
         let path = warp::path::end()
-            // Just respond with 200 OK (TODO: eventually serve the web app. See: https://doc.rust-lang.org/std/macro.include_str.html)
             .map(|| warp::reply::html(std::include_str!("index.html")))
             .with(cors)
             .or(bridge);
@@ -78,6 +94,7 @@ impl Server {
             _ = running_proxy => {},
         }
 
+        debug!("Server terminated");
         self.proxy.terminate().await;
     }
 

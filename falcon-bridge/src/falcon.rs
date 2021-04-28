@@ -1,3 +1,21 @@
+#![warn(missing_docs)]
+//! Deal with the specifis of talking to Falcon
+//!
+//! Falcon accepts connections on 3 zmq tcp ports:
+//! * Requests (A zmq REQ port),
+//! * Logging (A zmq SUB port), and
+//! * Events (A zmq SUB port).
+//!
+//! Requests _must_ be synchronised such that, after sending a request,
+//! a reply from Falcon must be sent. The Logging and Events ports
+//! always receive data so are always listening. Therefore this module
+//! separates Requests handling from Logging and Events handling, running
+//! them in seperate threads.
+//!
+//! This module has no knowledge of the Proxy (which uses this module to
+//! handle the details of communication with Falcon). The interface only
+//! consists of the `FalconClient` and a set of channels.
+
 use std::convert::TryFrom;
 use std::default::Default;
 use std::sync::{Arc, RwLock};
@@ -11,7 +29,7 @@ use uuid::Uuid;
 
 use crate::model::{downsample, FalconEvents, FalconLog, FalconSignal, ProxyMessage};
 
-const REQ_POLL_TIMEOUT: i64 = 1500; // ms
+const REQ_POLL_TIMEOUT: i64 = 5000; // ms
 const SUB_POLL_TIMEOUT: i64 = 150; // ms
 const SLEEP_TIMEOUT: u64 = 150; // ms
 
@@ -19,18 +37,30 @@ const REQUEST_PORT: i32 = 5555;
 const LOG_PORT: i32 = 5556;
 const EVENT_PORT: i32 = 7777;
 
+/// A message describing a request to Falcon.
 #[derive(Debug)]
 pub struct FalconRequest {
+    /// The UUID of the connected client.
     pub from: Uuid,
+
+    /// The Falcon command to send.
     pub data: Vec<String>,
 }
 
+/// A message describing a response to a request.
 #[derive(Debug, Clone)]
 pub struct FalconResponse {
+    /// The UUID of the connected client that this should be sent to.
     pub to: Uuid,
+
+    /// The response from Falcon prefixed with the request.
+    ///
+    /// The structure looks like this:
+    /// `[[request, data], [response, data]]`
     pub data: Vec<Vec<String>>,
 }
 
+/// A structure to track the connection with Falcon
 pub struct FalconClient {
     context: zmq::Context,
     server_address: Option<String>, // None when not connected
@@ -39,6 +69,7 @@ pub struct FalconClient {
 }
 
 impl FalconClient {
+    /// Create a new falcon client.
     pub fn new() -> Self {
         // INFO: The failure modes for socket creation are
         //       terminal so I'm fine with panicing if
@@ -52,6 +83,18 @@ impl FalconClient {
         }
     }
 
+    /// Connect to Falcon.
+    ///
+    /// This is actually done asynchronously. This function just sets
+    /// the address of the Falcon server. Each seperate thread checks
+    /// if the address is set and connects if it is.
+    ///
+    /// # Examples
+    /// ```
+    /// let falcon = Arc::new(RwLock::new(FalconClient::new()));
+    /// falcon.write().unwrap().connect("localhost");
+    /// assert!(falcon.read().unwrap().server_address == Some("localhost"));
+    /// ```
     pub fn connect(&mut self, address: &str) {
         self.server_address = match self.server_address.clone() {
             Some(addr) => Some(addr),
@@ -59,10 +102,21 @@ impl FalconClient {
         }
     }
 
+    /// Disconnect from Falcon.
+    ///
+    /// The opposite of `connect()` above. Just unsets the address.
+    ///
+    /// # Examples.
+    /// ```
+    /// let falcon = Arc::new(RwLock::new(FalconClient::new()));
+    /// falcon.write().unwrap().disconnect();
+    /// assert!(falcon.read().unwrap().server_address.is_none());
+    /// ```
     pub fn disconnect(&mut self) {
         self.server_address = None;
     }
 
+    /// Stop the Falcon connection threads.
     pub fn terminate(&mut self) {
         self.running = false;
         for handle in &self.handles {
@@ -71,7 +125,11 @@ impl FalconClient {
     }
 }
 
-// This function should be run in its own thread
+/// Handle the synchronisation of requests to Falcon and replies from Falcon
+///
+/// This function should be run in its own thread. Requests come from the Proxy
+/// and responses are forwarded to the Proxy. The Proxy is responsible for forwarding
+/// these responses to the correct client.
 pub fn requests(
     client: Arc<RwLock<FalconClient>>,
     tx: mpsc::Sender<FalconResponse>,
@@ -162,7 +220,10 @@ pub fn requests(
     info!(r#"Falcon requests thread exiting"#);
 }
 
-// This function should be run in its own thread
+/// Forward Event and Log messages from Falcon to the Proxy
+///
+/// This function should be run in its own thread. The Proxy is
+/// responsible for sending these messages to the right clients.
 pub fn subscribe(client: Arc<RwLock<FalconClient>>, tx: mpsc::Sender<ProxyMessage>) {
     let mut connected = false;
     let mut address = String::from("");
@@ -268,4 +329,6 @@ pub fn subscribe(client: Arc<RwLock<FalconClient>>, tx: mpsc::Sender<ProxyMessag
             }
         }
     }
+
+    debug!("Falcon subscription thread exiting");
 }

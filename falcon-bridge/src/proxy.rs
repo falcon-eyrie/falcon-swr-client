@@ -1,3 +1,11 @@
+//! The central point of communication between the GUI and the Falcon server.
+//!
+//! The essential function of the Proxy is to forward messages from Falcon to
+//! the GUI and to forward messages from the GUI to Falcon. This requires a
+//! translation step because the GUI speaks JSON and Falcon speaks a custom
+//! format over ZMQ. There is also the details of handling the socket connection
+//! with Falcon that much be controlled by the GUI.
+
 use std::collections::HashSet;
 use std::sync;
 
@@ -15,6 +23,12 @@ use crate::model;
 
 const CHANNEL_SIZE: usize = 1000;
 
+/// A `Proxy` stores the source of a broadcast channel, the set of subscribed clients, and
+/// the connection to the Falcon server. Messages from Falcon are broadcast to all
+/// subscribed clients or (optionally) to a specific client addressed by their UUID.
+/// When sending to a specific, all clients receive the message but they filter for their
+/// own UUID. When sending to all (N) clients, N messages are put into the broadcast
+/// channel, each with a UUID of a subscribed client.
 pub struct Proxy {
     bcast: broadcast::Sender<model::OutputParcel>,
     clients: RwLock<HashSet<Uuid>>,
@@ -22,6 +36,7 @@ pub struct Proxy {
 }
 
 impl Proxy {
+    /// Create a new `Proxy`.
     pub fn new() -> Self {
         let (bcast, _) = broadcast::channel::<model::OutputParcel>(CHANNEL_SIZE);
 
@@ -35,11 +50,15 @@ impl Proxy {
         }
     }
 
+    /// Subscribe to broadcast messages from the `Proxy`.
+    ///
+    /// This is used by clients to receive messages from Falcon via the `Proxy`.
     pub async fn subscribe(&self, id: Uuid) -> broadcast::Receiver<model::OutputParcel> {
         self.clients.write().await.insert(id);
         self.bcast.subscribe()
     }
 
+    /// Broadcast a message to all subscribed clients.
     pub async fn send(&self, message: model::ProxyMessage) {
         if self.bcast.receiver_count() == 0 {
             return;
@@ -51,18 +70,39 @@ impl Proxy {
         });
     }
 
-    pub fn send_targeted(&self, client_id: Uuid, message: model::ProxyMessage) {
-        if self.bcast.receiver_count() > 0 {
+    /// Broadcast a message to a single client.
+    pub async fn send_targeted(&self, client_id: Uuid, message: model::ProxyMessage) {
+        if (self.bcast.receiver_count() > 0) && (self.clients.read().await.contains(&client_id)) {
             self.bcast
                 .send(model::OutputParcel::new(client_id, message))
                 .unwrap();
         }
     }
 
+    /// Removes a client from the set of subscribers.
+    ///
+    /// Should be called when the client disconnects.
     pub async fn on_disconnect(&self, client_id: Uuid) {
         self.clients.write().await.remove(&client_id);
     }
 
+    /// Run the Proxy.
+    ///
+    /// Spawns threads to handle communication with Falcon and connects
+    /// forwards messages between clients and Falcon.
+    ///
+    /// # Examples
+    /// ```
+    /// let proxy = Arc::new(Proxy::new());
+    ///
+    /// // Wait 1 second then terminate the Proxy.
+    /// tokio::spawn(async move {
+    ///   time::sleep(time::Duration::from_secs(1)).await;
+    ///   proxy.terminate().await;
+    /// });
+    ///
+    /// proxy.run().await;
+    /// ```
     pub async fn run(&self, receiver: mpsc::UnboundedReceiver<model::InputParcel>) {
         let (falcon_response_tx, proxy_response_rx) =
             mpsc::channel::<falcon::FalconResponse>(CHANNEL_SIZE);
@@ -102,8 +142,13 @@ impl Proxy {
             _ = fwd_responses => {},
             _ = fwd_events => {},
         }
+
+        debug!("Proxy finishing");
     }
 
+    /// Terminate the Proxy
+    ///
+    /// Stops the Falcon connection threads.
     pub async fn terminate(&self) {
         debug!("Trying to terminate Falcon connections");
         if let Ok(mut client) = self.falcon_client.write() {
@@ -122,6 +167,7 @@ impl Proxy {
         match request.input {
             model::ClientRequest::Ping => {
                 self.send_targeted(request.client_id, model::ProxyMessage::Pong)
+                    .await
             }
             model::ClientRequest::Control(ctrl) => self.process_control(&ctrl).await,
             model::ClientRequest::Falcon(req) => {

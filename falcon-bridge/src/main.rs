@@ -1,3 +1,6 @@
+#![warn(missing_docs)]
+//! The main entry point for the application. Launches a webserver and a browser.
+
 mod client;
 mod error;
 mod falcon;

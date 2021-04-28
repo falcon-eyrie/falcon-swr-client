@@ -33,7 +33,6 @@
 - [-] Developer documentation
   - [x] How to build with and without docker
   - [ ] Module programmers documentation
-- [ ] Tests
 
 ## Beta 1 (6-May)
 - [ ] Modify static options before building the graph (rebuild when user clicks START)
@@ -44,6 +43,7 @@
   - (abs timestamp, ...)
   - (debug info, ...)
   - (timestamp, ripple detection ignored | filtered | ... )
+- [ ] Tests
 
 ## Beta 2 (1-Jun)
 - [ ] Add in interactive markers for (filterd | dropped | stimulation) events that can be clicked and zoomed. Maybe in a

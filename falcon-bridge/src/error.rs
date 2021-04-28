@@ -1,9 +1,15 @@
+//! Custom application error type
+//!
+//! This module defines a custom error wrapper for the observable errors
+//! that this application can encounter.
+
 use std::{error, fmt, io, result};
 
 use tokio::sync::mpsc::error as tokio;
 
 use crate::model;
 
+/// Custom error wrapper
 #[derive(Debug)]
 pub enum Error {
     System(String),
@@ -17,7 +23,7 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::System(err) => write!(f, "system error {}", err),
+            Error::System(err) => write!(f, "System error: {}", err),
             Error::Io(ref err) => write!(f, "IO error: {}", err),
             Error::MessageDecode(ref err) => write!(f, "Invalid message: {}", err),
             Error::MessageRecv(ref err) => write!(f, "Error receiving message: {}", err),
@@ -59,4 +65,5 @@ impl From<zmq::Error> for Error {
     }
 }
 
+/// Custom Result type that uses the custom Error type as it's Error branch.
 pub type Result<T> = result::Result<T, Error>;
