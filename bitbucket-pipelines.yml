@@ -23,16 +23,6 @@ pipelines:
             - cd falcon-bridge/
             - cargo test
             - cargo build
-      - step:
-          name: 'Documentation for Bridge'
-          script:
-            - sudo apt install -y libzmq3-dev
-            - cd falcon-bridge/
-            - cargo doc
-            - tar -C target/ -cJf bridge-docs.txz doc/
-            - mv bridge-docs.txz ..
-          artifacts:
-            - bridge-docs.txz
 
     - step:
         name: 'Build'
@@ -41,6 +31,7 @@ pipelines:
           - make
         artifacts:
           - falcon-swr-client
+          - bridge-docs.txz
 
   tags:
     'v*':

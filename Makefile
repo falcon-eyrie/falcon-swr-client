@@ -2,19 +2,21 @@
 # finally, the combination.
 #
 
-.PHONY: clean
+.PHONY: clean all
 
-all: client bridge
-	cp falcon-bridge/target/release/falcon-bridge falcon-swr-client
+all: falcon-swr-client bridge-docs.txz
 
 client/dist/index.html: client/src/client.ts client/src/constants.ts client/src/FalconControl.elm client/src/FalconGraph.elm client/src/FalconProcessor.elm client/src/index.ts client/src/Main.elm client/src/plot.ts client/src/Status.elm
 	cd client && npm ci && npm run build
 
-client: client/dist/index.html
-
-bridge: falcon-bridge/src/client.rs falcon-bridge/src/error.rs falcon-bridge/src/falcon.rs falcon-bridge/src/main.rs falcon-bridge/src/model.rs falcon-bridge/src/proxy.rs falcon-bridge/src/server.rs client/dist/index.html
+falcon-swr-client: falcon-bridge/src/client.rs falcon-bridge/src/error.rs falcon-bridge/src/falcon.rs falcon-bridge/src/main.rs falcon-bridge/src/model.rs falcon-bridge/src/proxy.rs falcon-bridge/src/server.rs client/dist/index.html
 	cp client/dist/index.html falcon-bridge/src/index.html
 	cd falcon-bridge && cargo build --release
+	cp falcon-bridge/target/release/falcon-bridge falcon-swr-client
+
+bridge-docs.txz:
+	cd falcon-bridge && cargo doc
+	tar -C falcon-bridge/target/ -cJf bridge-docs.txz doc/
 
 clean:
-	rm -rf client/dist/* falcon-bridge/target/
+	rm -rf client/dist/* falcon-bridge/target/ falcon-swr-client bridge-docs.txz
