@@ -1,122 +1,129 @@
-import Chart from 'chart.js';
-import 'chartjs-plugin-zoom';
-import 'chartjs-plugin-streaming';
-import moment from 'moment';
+/**
+ * A [Custom](https://developer.mozilla.org/en-US/docs/Web/Web_Components)
+ * [Element](https://html.spec.whatwg.org/multipage/custom-elements.html)
+ * wrapping a [chart.js](https://www.chartjs.org/ ) HTMLCanvas chart.
+ *
+ * Plots `FalconSignal` data where `timestamp` is the x-axis, `signal` and
+ * `threshold` channels are displayed on the y-axis.
+ */
+
+import TimeChart from 'timechart';
+import { scaleUtc } from 'd3-scale';
 
 import { FalconSignal } from './client';
 
+/** Mapping of chart names to plots. */
 export const chartdata: { [key: string]: EventPlot } = {};
 
+/**
+ * The time-series chart wrapper.
+ * See: https://developer.mozilla.org/en-US/docs/Web/Web_Components/Using_custom_elements
+ */
 class EventPlot extends HTMLElement {
-    chart: Chart | undefined = undefined;
+    chart: TimeChart | undefined = undefined;
     name = '';
-    starttime: moment.Moment | undefined = undefined;
     readonly shadow: ShadowRoot;
-    readonly canvas: HTMLCanvasElement;
     readonly container: HTMLDivElement;
 
     constructor() {
         super();
 
         this.shadow = this.attachShadow({ mode: 'open' });
-        this.canvas = document.createElement('canvas');
         this.container = document.createElement('div');
         this.container.style.width = '100%';
         this.container.style.height = '100%';
-        this.container.appendChild(this.canvas);
         this.shadow.appendChild(this.container);
     }
 
-    pause(): void {
-        if (this.chart && this.chart.options.plugins) {
-            this.chart.options.plugins.streaming.pause = !this.chart.options.plugins.streaming.pause;
+    /**
+     * Prompt the canvas to be resized.
+     *
+     * @remarks
+     * This happens automatically if the browser window is resized.
+     * This should be manually called in response to internal layout changes.
+     * The delay is added because Elm updated the virtual DOM before the change
+     * is reflected in the browser DOM which results in the resize not happening
+     * (TimeChart can only see the "old" layout).
+     * With the timeout delay Elm can adjust the virtual DOM and request a resize
+     * here immediately.
+     */
+    resize(): void {
+        setTimeout(() => {
+            this.chart?.onResize();
+        }, 500);
+    }
+
+    /** Remove all data in the chart. Clear the display. */
+    clear(): void {
+        if (this.chart) {
+            this.chart.dispose();
+            this.chart = this.createChart();
         }
     }
 
-    clear(): void {
-        if (this.chart && this.chart.data.datasets) {
-            this.chart.data.datasets[0].data = [];
-            this.chart.data.datasets[1].data = [];
+    /** Follow incoming data in real time. */
+    reset(): void {
+        if (this.chart) {
+            this.chart.options.realTime = true;
             this.chart.update();
         }
     }
 
-    // Reset pan and zoom
-    reset(): void {
-        if (this.chart !== undefined) {
-            this.chart.options = initOptions();
-            // @ts-expect-error: 'preservation' is added by the streaming plugin, so it's not on the default type.
-            this.chart.update({ preservation: true });
-        }
-    }
-
+    /** Add data to the plot. */
     pushData(toadd: FalconSignal[]): void {
-        if (this.starttime === undefined) {
-            this.starttime = moment().subtract(toadd[0].timestamp / 1000, 'ms');
-        }
-
-        if (this.chart && this.chart.options.plugins && this.chart.data.datasets) {
+        if (this.chart) {
             const stats = toadd.map((event: FalconSignal) => {
                 return {
-                    x: moment(this.starttime).add(event.timestamp / 1000, 'ms'),
+                    x: event.timestamp / 1000,
                     y: event.signal,
                 };
             });
             const thresholds = toadd.map((event: FalconSignal) => {
                 return {
-                    x: moment(this.starttime).add(event.timestamp / 1000, 'ms'),
+                    x: event.timestamp / 1000,
                     y: event.threshold,
                 };
             });
 
-            this.chart.options.plugins.streaming.delay = moment().diff(thresholds[thresholds.length - 1].x);
-            console.log(`Calculated delay: ${this.chart.options.plugins.streaming.delay}`);
+            Array.prototype.push.apply(this.chart.options.series[0].data, stats);
+            Array.prototype.push.apply(this.chart.options.series[1].data, thresholds);
+            console.log(`Now plotting ${this.chart.options.series[0].data.length} data points.`);
 
-            Array.prototype.push.apply(this.chart.data.datasets[0].data, stats);
-            Array.prototype.push.apply(this.chart.data.datasets[1].data, thresholds);
-
-            // @ts-expect-error: 'preservation' is added by the streaming plugin, so it's not on the default type.
-            this.chart.update({ preservation: true });
+            this.chart.update();
         }
     }
 
+    // Called when this custom element is inserted into the DOM.
     connectedCallback() {
-        const ctx = this.canvas.getContext('2d');
-        if (ctx) {
-            this.chart = new Chart(ctx, {
-                type: 'line',
-                data: this.chartData(),
-                options: initOptions(),
-            });
+        this.chart = this.createChart();
 
-            this.name = this.getAttribute('name') || '';
-            chartdata[this.name] = this;
-            console.log(`Registered plot: ${this.name}`);
-        }
+        this.name = this.getAttribute('name') || '';
+        chartdata[this.name] = this;
+        console.log(`Registered plot: ${this.name}`);
     }
 
-    chartData() {
-        return {
-            labels: [],
-            datasets: [
-                {
-                    label: 'Statistics',
-                    backgroundColor: '#fff0',
-                    borderColor: 'darkGreen',
-                    pointRadius: 0,
-                    lineTension: 0,
-                    data: [],
-                },
-                {
-                    label: 'Threshold',
-                    backgroundColor: '#fff0',
-                    borderColor: 'red',
-                    pointRadius: 0,
-                    linetension: 0,
-                    data: [],
-                },
+    createChart(): TimeChart {
+        return new TimeChart(this.container, {
+            realTime: true,
+            series: [
+                { name: 'Statistics', color: 'darkGreen', data: [] },
+                { name: 'Threshold', color: 'red', data: [] },
             ],
-        };
+            zoom: {
+                x: {
+                    autoRange: true,
+                    minDomainExtent: 10,
+                },
+                y: {
+                    autoRange: true,
+                },
+            },
+            xRange: {
+                min: 0,
+                max: 10000,
+            },
+            xScaleType: scaleUtc,
+        });
     }
 
     disconnectedCallback() {
@@ -130,60 +137,11 @@ class EventPlot extends HTMLElement {
                 delete chartdata[oldVal];
             }
             this.name = newVal;
-            this.canvas.setAttribute('name', newVal);
         } else {
             console.log('attr', attr, newVal);
         }
     }
 }
-
-const initOptions = () => {
-    return {
-        responsive: true,
-        maintainAspectRatio: false,
-        title: {
-            display: false,
-        },
-        scales: {
-            xAxes: [
-                {
-                    type: 'realtime',
-                },
-            ],
-        },
-        plugins: {
-            zoom: {
-                pan: {
-                    enabled: true,
-                    speed: 1,
-                    mode: 'x',
-                    rangeMin: {
-                        x: null,
-                    },
-                    rangeMax: {
-                        x: null,
-                    },
-                },
-                zoom: {
-                    enabled: true,
-                    mode: 'x',
-                    rangeMin: {
-                        x: null,
-                    },
-                    rangeMax: {
-                        x: null,
-                    },
-                },
-            },
-            streaming: {
-                delay: 0,
-                duration: 30000,
-                ttl: 720000,
-                frameRate: 3,
-            },
-        },
-    };
-};
 
 declare global {
     interface HTMLElementTagNameMap {

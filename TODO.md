@@ -33,6 +33,7 @@
 - [-] Developer documentation
   - [x] How to build with and without docker
   - [ ] Module programmers documentation
+- [x] Remove bridge downscaling and improve plot performance
 
 ## Beta 1 (6-May)
 - [ ] Modify static options before building the graph (rebuild when user clicks START)
@@ -44,6 +45,7 @@
   - (debug info, ...)
   - (timestamp, ripple detection ignored | filtered | ... )
 - [ ] Tests
+- [ ] Display Falcon server version
 
 ## Beta 2 (1-Jun)
 - [ ] Add in interactive markers for (filterd | dropped | stimulation) events that can be clicked and zoomed. Maybe in a

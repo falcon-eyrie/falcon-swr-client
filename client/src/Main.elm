@@ -58,7 +58,6 @@ type alias Model =
     , graphArea : Window
     , plotArea : Window
     , logArea : Window
-    , plotPaused : Bool
     }
 
 
@@ -79,7 +78,6 @@ type Msg
     | SaveGraph
     | ResetGraphView
     | ToggleDisplay UserInterface
-    | PausePlot String
     | ClearPlot String
     | ResetPlot String
 
@@ -97,7 +95,6 @@ init viewport =
               , graphArea = Window True graphW (windowHeight viewport.height)
               , plotArea = Window True plotW (windowHeight viewport.height)
               , logArea = Window True logW (windowHeight viewport.height)
-              , plotPaused = False
               }
             , Cmd.none
             )
@@ -186,14 +183,11 @@ update msg model =
                         , logArea = logWindow
                         , graph = Maybe.map (FG.resize (toFloat graphWindow.width) (toFloat graphWindow.height)) model.graph
                       }
-                    , Cmd.none
+                    , FC.resizePlots
                     )
 
                 _ ->
                     ( model, Cmd.none )
-
-        PausePlot plot ->
-            ( { model | plotPaused = not model.plotPaused }, FC.pausePlot plot )
 
         ClearPlot plot ->
             ( model, FC.clearPlot plot )
@@ -624,25 +618,6 @@ fileSelect =
 
 mainPlot : Model -> Element Msg
 mainPlot model =
-    let
-        buttonText : String
-        buttonText =
-            case model.plotPaused of
-                True ->
-                    "▶"
-
-                False ->
-                    "⏸"
-
-        tooltipText : String
-        tooltipText =
-            case model.plotPaused of
-                True ->
-                    "Unpause plotting"
-
-                False ->
-                    "Pause plotting"
-    in
     column
         [ width (px model.plotArea.width)
         , height (px model.plotArea.height)
@@ -659,23 +634,16 @@ mainPlot model =
             [ Input.button
                 [ centerX
                 , centerY
-                , htmlAttribute <| HA.title tooltipText
-                ]
-                { label = text buttonText, onPress = Just (PausePlot "main") }
-            , Input.button
-                [ centerX
-                , centerY
                 , htmlAttribute <| HA.title "Clear plot"
                 ]
                 { label = text "✘", onPress = Just (ClearPlot "main") }
 
-            -- Just (ClearPlot "main") }
             , Input.button
                 [ centerX
                 , centerY
-                , htmlAttribute <| HA.title "Reset pan and zoom"
+                , htmlAttribute <| HA.title "Follow live data"
                 ]
-                { label = text "🔁", onPress = Just (ResetPlot "main") }
+                { label = text "⏭", onPress = Just (ResetPlot "main") }
             ]
         , html <|
             Html.node "event-plot"
@@ -897,15 +865,15 @@ decodeMessage =
         pickDecoder msgType =
             case msgType of
                 "log" ->
-                    Json.field "message" decodeLogMessage
+                    Json.field "data" decodeLogMessage
 
                 "response" ->
-                    Json.field "message" decodeResponseMessage
+                    Json.field "data" decodeResponseMessage
 
                 "ack" ->
-                    Json.map Ack (Json.field "message" (Json.list Json.string))
+                    Json.map Ack (Json.field "data" (Json.list Json.string))
 
-                "Status" ->
+                "status" ->
                     decodeStatusMessage
 
                 "ui" ->
@@ -914,7 +882,7 @@ decodeMessage =
                 _ ->
                     Json.fail ("Not a valid message type: " ++ msgType)
     in
-    Json.field "type" Json.string
+    Json.field "category" Json.string
         |> Json.andThen pickDecoder
 
 
@@ -991,7 +959,7 @@ decodeStatusMessage =
     Json.map3 StatusMessage
         (Json.field "actor" decodeActor)
         (Json.field "connected" Json.bool)
-        (Json.field "message" Json.string)
+        (Json.field "data" Json.string)
 
 
 decodeUiMessage : Json.Decoder FalconMessage

@@ -1,15 +1,16 @@
 /**
- * These types are derived from those defined in
- * the falcon-bridge.
+ * Handling of the WebSocket connection to the bridge and (partial) message decoding.
+ *
+ * @remarks
+ * This module handles the details of opening a connection, retrying failed connections,
+ * sending messages, retrying when messages fail to send, and (partially) decoding
+ * received messages. These types are derived from those defined in the falcon-bridge and
+ * are minimum required definitions (e.g. `FalconEvents` is not passed to Elm so must
+ * be fully decoded here, but `FalconLog` messages only require the `category` field
+ * so that they can be passed to Elm).
  */
 
 import { FALCON_BRIDGE_HEARTBEAT, FALCON_BRIDGE_HEARTBEAT_TIMEOUT } from './constants';
-
-export type FalconLog = {
-    level: string;
-    timestamp: number;
-    message: string;
-};
 
 export type FalconSignal = {
     timestamp: number;
@@ -22,41 +23,63 @@ export type FalconEvents = {
     events: Array<FalconSignal>;
 };
 
-export type FalconResponse = Array<Array<string>>;
-
-export type FalconMessageLog = {
-    type: 'log';
-    message: FalconLog;
+const isFalconSignal = (data: unknown): data is FalconSignal => {
+    return (
+        (data as FalconSignal).timestamp !== undefined &&
+        (data as FalconSignal).signal !== undefined &&
+        (data as FalconSignal).threshold !== undefined &&
+        typeof (data as FalconSignal).timestamp === 'number' &&
+        typeof (data as FalconSignal).signal === 'number' &&
+        typeof (data as FalconSignal).threshold === 'number'
+    );
 };
 
-export type FalconMessageEvents = {
-    type: 'events';
-    message: FalconEvents;
+export const isFalconEvents = (data: unknown): data is FalconEvents => {
+    return (
+        (data as FalconEvents).target !== undefined &&
+        (data as FalconEvents).events !== undefined &&
+        typeof (data as FalconEvents).target === 'string' &&
+        (data as FalconEvents).events.every(isFalconSignal)
+    );
 };
 
-export type FalconMessageResponse = {
-    type: 'response';
-    message: FalconResponse;
+export type FalconMessageType = 'log' | 'events' | 'response' | 'pong' | 'ack' | 'status' | 'ui';
+
+export type FalconMessage = {
+    category: FalconMessageType;
+    data?: unknown;
 };
 
-export type FalconMessagePong = {
-    type: 'pong';
-};
-
-export type FalconMessageAck = {
-    type: 'ack';
-    message: string;
-};
-
-export type FalconMessageStatus = {
-    type: 'Status';
+/**
+ * Used for communicating status messages to Elm. These status messages could be
+ * the bridge being disconnected, a message failing to decode, or an error in the
+ * WebSocket connection.
+ */
+export type FalconMessageStatus = FalconMessage & {
     actor: 'Bridge' | 'Falcon';
     connected: boolean;
-    message: string;
+    data: string;
 };
 
-export type FalconMessageUi = {
-    type: 'ui';
+/** Constructor for FalconStatusMessage objects. */
+export const statusMessage = (actor: 'Bridge' | 'Falcon', connected: boolean, data: string): FalconMessageStatus => {
+    return {
+        category: 'status',
+        actor,
+        connected,
+        data,
+    };
+};
+
+/** Special purpose constructor for FalconStatusMessage objects. */
+export const errorMessage = (message: string, connected: boolean): FalconMessageStatus => {
+    return statusMessage('Bridge', connected, message);
+};
+
+/**
+ * Used for communicating changes in UI elemnt sizes to Elm.
+ */
+export type FalconMessageUi = FalconMessage & {
     element: string;
     x: number;
     y: number;
@@ -64,37 +87,10 @@ export type FalconMessageUi = {
     height: number;
 };
 
-export type FalconMessageType = 'log' | 'events' | 'response' | 'pong' | 'ack' | 'Status' | 'ui';
-
-export type FalconMessage =
-    | FalconMessageLog
-    | FalconMessageEvents
-    | FalconMessageResponse
-    | FalconMessagePong
-    | FalconMessageAck
-    | FalconMessageStatus
-    | FalconMessageUi;
-
-export type MessageHandler = (message: FalconMessage) => void;
-
-export type ErrorHandler = (error: string, connected: boolean) => void;
-
-export const statusMessage = (actor: 'Bridge' | 'Falcon', connected: boolean, message: string): FalconMessageStatus => {
-    return {
-        type: 'Status',
-        actor,
-        connected,
-        message,
-    };
-};
-
-export const errorMessage = (message: string, connected: boolean): FalconMessageStatus => {
-    return statusMessage('Bridge', connected, message);
-};
-
+/** Constructor for FalconMessageUi objects. */
 export const uiMessage = (element: string, x: number, y: number, width: number, height: number): FalconMessageUi => {
     return {
-        type: 'ui',
+        category: 'ui',
         element,
         x,
         y,
@@ -103,26 +99,44 @@ export const uiMessage = (element: string, x: number, y: number, width: number, 
     };
 };
 
+export type MessageHandler = (message: FalconMessage) => void;
+
+export type ErrorHandler = (error: string, connected: boolean) => void;
+
+/**
+ * Object containing all state required for handling the WebSocket connection
+ * and handling events such as messages from the socket or errors.
+ *
+ * Every `timeout` seconds, a heartbeat message is sent to the bridge. If the
+ * bridge fails to respond it is deemed disconnected and we drop the old
+ * connection and try to reconnect.
+ */
 export type ClientConnection = {
     url: string;
     socket: WebSocket;
     timeout: number;
     pingTimeout?: number;
     heartbeatTimer?: number;
-    id: number;
     onmessage: MessageHandler;
     onerror: ErrorHandler;
 };
 
+/**
+ * Wait for a heartbeat response from the bridge. If none
+ * are received, close the connection.
+ */
 const heartbeat = (connection: ClientConnection): void => {
     clearTimeout(connection.pingTimeout);
 
     connection.pingTimeout = setTimeout(() => {
-        console.log('[HEARTBEAT] waited too long: closing the socket');
+        console.error('[HEARTBEAT] waited too long: closing the socket');
         connection.socket.close();
     }, FALCON_BRIDGE_HEARTBEAT_TIMEOUT);
 };
 
+/**
+ * Send a heartbeat message to the bridge.
+ */
 const ping = (connection: ClientConnection) => {
     if (connection.socket.readyState === connection.socket.OPEN) {
         sendMessage(connection, JSON.stringify({ category: 'ping' }));
@@ -130,6 +144,11 @@ const ping = (connection: ClientConnection) => {
     }
 };
 
+/**
+ * Set up the event handlers required to manage the WebSocket.
+ * This function is called recursively to reconnect a disconnected
+ * socket.
+ */
 const setupSocket = (connection: ClientConnection): ClientConnection => {
     const reconnect = () => {
         console.info('Trying to re-establish connection...');
@@ -137,19 +156,21 @@ const setupSocket = (connection: ClientConnection): ClientConnection => {
         setupSocket(connection);
     };
 
+    /** Initiate sending heartbeat messages to the bridge when the connection is opened. */
     const handleOpen = () => {
         console.info('Connected to the bridge');
         connection.heartbeatTimer = setInterval(ping, FALCON_BRIDGE_HEARTBEAT, connection);
         ping(connection);
     };
 
+    /** When a message is received, decode it and call the appropriate handler. */
     const handleMessage = (event: WebSocketEventMap['message']) => {
         const data = JSON.parse(event.data);
         const message: FalconMessage | string = messageDecoder(data);
-        console.log('Message:', JSON.stringify(message), data);
+
         if (typeof message === 'string') {
             connection.onerror(message, true);
-        } else if (message.type === 'pong') {
+        } else if (message.category === 'pong') {
             clearTimeout(connection.pingTimeout);
             connection.onmessage(statusMessage('Bridge', true, ''));
         } else {
@@ -157,11 +178,13 @@ const setupSocket = (connection: ClientConnection): ClientConnection => {
         }
     };
 
+    /** When a socket error occurs, close the connection and tell Elm. */
     const handleError = () => {
         connection.socket.close();
         connection.onerror('disconnected', false);
     };
 
+    /** When the connection is closed (e.g. when a heartbeat fails), try to reconnect. */
     const handleClose = () => {
         clearInterval(connection.heartbeatTimer);
         clearTimeout(connection.pingTimeout);
@@ -180,6 +203,9 @@ const setupSocket = (connection: ClientConnection): ClientConnection => {
     return connection;
 };
 
+/**
+ * Public interface for starting a connection with the bridge.
+ */
 export const connectToBridge = (
     url: string,
     timeout: number,
@@ -192,7 +218,6 @@ export const connectToBridge = (
         timeout,
         pingTimeout: undefined,
         heartbeatTimer: undefined,
-        id: Math.random(),
         onmessage,
         onerror,
     };
@@ -200,30 +225,16 @@ export const connectToBridge = (
     return setupSocket(connection);
 };
 
-// TODO: actual typing on `data`
-const isFalconMessage = (data: unknown): data is { category: FalconMessageType; data?: any } => {
-    return (data as { category: FalconMessageType; data?: any }).category !== undefined;
+const isFalconMessage = (data: unknown): data is { category: FalconMessageType; data?: unknown } => {
+    return (data as { category: FalconMessageType; data?: unknown }).category !== undefined;
 };
 
-// TODO: This translation (category -> type, ...) is no longer necessary
-// TODO: Use an `Either`/`Result` type here
 const messageDecoder = (data: unknown): FalconMessage | string => {
     if (isFalconMessage(data)) {
-        switch (data.category) {
-            case 'log': /* falls through */
-            case 'events': /* falls through */
-            case 'response': /* falls through */
-            case 'ack':
-                return {
-                    type: data.category,
-                    message: data.data,
-                };
-            case 'pong':
-                return {
-                    type: data.category,
-                };
-            default:
-                return `Cannot decode message: no category ${data.category}`;
+        if (['log', 'events', 'response', 'ack', 'pong'].includes(data.category)) {
+            return data;
+        } else {
+            return `Cannot decode message: no category ${data.category}`;
         }
     }
 
@@ -235,6 +246,10 @@ const messageDecoder = (data: unknown): FalconMessage | string => {
  */
 const messageBuffer: Array<string> = [];
 
+/**
+ * Send a message to the bridge. If the websocket is not ready to send messages,
+ * buffer them until it is ready.
+ */
 export const sendMessage = (client: ClientConnection, message: string): void => {
     if (client.socket.readyState === WebSocket.OPEN) {
         while (messageBuffer.length) {
@@ -245,10 +260,10 @@ export const sendMessage = (client: ClientConnection, message: string): void => 
             }
         }
 
-        console.log(`Sending message to bridge: ${message}`, client.id);
+        console.log(`Sending message to bridge: ${message}`);
         client.socket.send(message);
     } else {
         messageBuffer.push(message);
-        console.error('Buffering a message:', message, client.socket.readyState, client.id);
+        console.warn(`Socket is not ready ${client.socket.readyState}. Buffering this message: ${message}`);
     }
 };

@@ -1,43 +1,66 @@
+/**
+ * The main entry point for the GUI.
+ *
+ * @remarks
+ * This file sets up and starts the Elm app, opens a WebSocket connection to the bridge,
+ * and installs global event handlers.
+ */
+
 import { Elm } from './Main.elm';
 
 import * as Client from './client';
 import { FALCON_BRIDGE_URL, FALCON_BRIDGE_CONNECTION_TIMEOUT } from './constants';
 import { chartdata } from './plot';
 
+// Start the Elm GUI application.
 const app = Elm.Main.init({
     node: document.querySelector('main'),
     flags: { width: window.innerWidth, height: window.innerHeight },
 });
 
+// Handler for error reporting.
 const errors: Client.ErrorHandler = (message: string, connected: boolean) => {
     app.ports.receiveMessage.send(Client.errorMessage(message, connected));
     console.error(`[ERROR]: ${message}`);
 };
 
+/**
+ * Forward messages from Falcon to the GUI.
+ *
+ * @remarks
+ * Most messages go directly to the Elm application, but events to be plotted go
+ * to the custom chart.js element. This is why messages from Falcon have to be
+ * partially decoded early, before being sent to the Elm app for full decoding.
+ *
+ * @param message - A partially decoded message from Falcon.
+ */
 const messages: Client.MessageHandler = (message: Client.FalconMessage): void => {
-    switch (message.type) {
+    switch (message.category) {
         case 'log': /* Falls through */
         case 'response': /* Falls through */
         case 'ack': /* Falls through */
-        case 'Status':
+        case 'status': /* Falls through */
         case 'ui':
             app.ports.receiveMessage.send(message);
             break;
 
         case 'events':
-            if (message.message.target in chartdata) {
-                chartdata[message.message.target].pushData(message.message.events);
-            } else {
-                console.log(`[ERROR] unknown message target: ${message.message.target}`);
+            if (Client.isFalconEvents(message?.data)) {
+                if (message.data.target in chartdata) {
+                    chartdata[message.data.target].pushData(message.data.events);
+                } else {
+                    console.log(`[ERROR] unknown message target: ${message.data.target}`);
+                }
             }
             break;
 
         default:
-            console.log(`[ERROR] unknown message type: ${message.type}`);
+            console.log(`[ERROR] unknown message type: ${message.category}`);
             break;
     }
 };
 
+// WebSocket handling
 const connection: Client.ClientConnection = Client.connectToBridge(
     FALCON_BRIDGE_URL,
     FALCON_BRIDGE_CONNECTION_TIMEOUT,
@@ -45,13 +68,24 @@ const connection: Client.ClientConnection = Client.connectToBridge(
     errors,
 );
 
+/**
+ * Forwarding messages from the Elm app to Falcon or the plot.
+ *
+ * Structure:
+ *   [ * ] for messages to Falcon, first element cannot be the string 'plot'
+ *   [ 'plot', command, address ] for messages to a plot. `command` is a plot function
+ *                                and `address` is the name of the plot to modify, e.g. "main".
+ */
 app.ports.sendMessage.subscribe((message: string[]) => {
     if (message[0] !== 'plot') {
         Client.sendMessage(connection, JSON.stringify(message));
     } else {
         switch (message[1]) {
-            case 'pause':
-                chartdata[message[2]].pause();
+            case 'resize':
+                for (const chartname in chartdata) {
+                    console.log(`Resizing chart ${chartname}`);
+                    chartdata[chartname].resize();
+                }
                 break;
             case 'clear':
                 chartdata[message[2]].clear();
@@ -63,6 +97,7 @@ app.ports.sendMessage.subscribe((message: string[]) => {
     }
 });
 
+// The GUI is responsive based on browser window size adjustments.
 window.addEventListener('resize', () => {
     messages(Client.uiMessage('window', 0, 0, window.innerWidth, window.innerHeight));
 });

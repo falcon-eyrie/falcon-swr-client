@@ -27,7 +27,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-use crate::model::{downsample, FalconEvents, FalconLog, FalconSignal, ProxyMessage};
+use crate::model::{FalconEvents, FalconLog, FalconSignal, ProxyMessage};
 
 const REQ_POLL_TIMEOUT: i64 = 5000; // ms
 const SUB_POLL_TIMEOUT: i64 = 150; // ms
@@ -313,12 +313,10 @@ pub fn subscribe(client: Arc<RwLock<FalconClient>>, tx: mpsc::Sender<ProxyMessag
                                 .map(FalconSignal::from)
                                 .collect();
                             debug!("Received {} events.", events.len());
-                            let res = tx.blocking_send(ProxyMessage::Events(FalconEvents {
+                            if let Err(e) = tx.blocking_send(ProxyMessage::Events(FalconEvents {
                                 target: String::from("main"),
-                                events: downsample(50, events),
-                            }));
-
-                            if let Err(e) = res {
+                                events,
+                            })) {
                                 error!("Failed to send events: #{:?}", e);
                             }
                         }

@@ -37,53 +37,6 @@ impl From<&[u8]> for FalconSignal {
     }
 }
 
-/// Downsample the number of events sent by Falcon.
-///
-/// Falcon can send a very large number of events, more than can be displayed on
-/// individual pixels on a hipdi display. To improve performance the downsampling happens here before
-/// events are sent to the browser.
-///
-/// This is simple Min/Max downsampling. The data is split into `buckets` chunks of roughly equal
-/// size. Within each chunk the minimum and maximum `signal` values for each [FalconSignal] are found.
-/// These minimum and maximum `signal` values are then reconstructed into `timestamp` order.
-/// There should be 2 * `buckets` [FalconSignal] values in the resulting output.
-///
-/// # Examples
-/// ```
-/// let input = vec![FalconSignal{timestamp: 0, signal: 5, threshold: 0},
-///                  FalconSignal{timestamp: 1, signal: 10, threshold: 0},
-///                  FalconSignal{timestamp: 2, signal: 0, threshold: 0}
-///                 ];
-/// let expected = vec![FalconSignal{timestamp: 1, signal: 10, threshold: 0},
-///                     FalconSignal{timestamp: 2, signal: 0, threshold: 0}
-///                     ];
-/// assert!(downsample(1, input) == expected);
-/// ```
-pub fn downsample(buckets: usize, events: Vec<FalconSignal>) -> Vec<FalconSignal> {
-    let chunk_size = events.len() / buckets;
-    let mut downsampled: Vec<FalconSignal> = events
-        .as_slice()
-        .chunks(chunk_size)
-        .flat_map(|chunk| {
-            vec![
-                chunk
-                    .iter()
-                    .max_by(|x, y| x.signal.partial_cmp(&y.signal).unwrap())
-                    .unwrap_or(&Default::default())
-                    .clone(),
-                chunk
-                    .iter()
-                    .min_by(|x, y| x.signal.partial_cmp(&y.signal).unwrap())
-                    .unwrap_or(&Default::default())
-                    .clone(),
-            ]
-        })
-        .collect();
-
-    downsampled.sort_unstable_by(|a, b| a.timestamp.cmp(&b.timestamp));
-    downsampled
-}
-
 /// A Falcon log message.
 #[derive(Debug, Clone, Serialize)]
 pub struct FalconLog {
