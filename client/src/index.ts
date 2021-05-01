@@ -83,7 +83,6 @@ app.ports.sendMessage.subscribe((message: string[]) => {
         switch (message[1]) {
             case 'resize':
                 for (const chartname in chartdata) {
-                    console.log(`Resizing chart ${chartname}`);
                     chartdata[chartname].resize();
                 }
                 break;
