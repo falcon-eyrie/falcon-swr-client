@@ -203,7 +203,8 @@ update msg model =
                     ( model.graphArea.displayed, model.plotArea.displayed, model.logArea.displayed )
 
                 wHeight : Int
-                wHeight = windowHeight height
+                wHeight =
+                    windowHeight height
             in
             case windowWidth width displayed of
                 ( graphW, plotW, logW ) ->
@@ -286,6 +287,7 @@ connecting c =
 
         _ ->
             c
+
 
 address : Connection -> String
 address c =
@@ -626,7 +628,6 @@ mainPlot model =
                 , htmlAttribute <| HA.title "Clear plot"
                 ]
                 { label = text "✘", onPress = Just (ClearPlot "main") }
-
             , Input.button
                 [ centerX
                 , centerY
@@ -920,7 +921,6 @@ decodeLogMessage =
     Json.map Log LogView.decode
 
 
-
 decodeStatusMessage : Json.Decoder FalconMessage
 decodeStatusMessage =
     let
@@ -945,7 +945,9 @@ decodeStatusMessage =
         (Json.field "data" Json.string)
 
 
+
 -- SUBSCRIPTIONS
+
 
 subscriptions : Model -> Sub Msg
 subscriptions _ =
@@ -953,6 +955,8 @@ subscriptions _ =
         [ FC.receiveMessage Recv
         , onResize WindowResize
         ]
+
+
 
 -- MAIN PROGRAM
 

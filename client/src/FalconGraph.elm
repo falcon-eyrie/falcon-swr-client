@@ -11,7 +11,8 @@ module FalconGraph exposing
     , update
     )
 
-{-| This module deals with building, displaying, and modifying a Falcon graph from its YAML definition and back. -}
+{-| This module deals with building, displaying, and modifying a Falcon graph from its YAML definition and back.
+-}
 
 import Basics.Extra exposing (uncurry)
 import Color
@@ -91,7 +92,9 @@ import TypedSvg.Types
 import Yaml.Decode as Yaml
 import Yaml.Encode as Encode
 
-{-| Used by the graph library to represent a node in the graph -}
+
+{-| Used by the graph library to represent a node in the graph
+-}
 type alias Entity =
     Force.Entity
         Int
@@ -102,17 +105,23 @@ type alias Entity =
             }
         }
 
+
 {-| The graph type provided by the library with concrete type parameters for nodes (`Entity`)
-and edges, pair of `FalconConnector`. -}
+and edges, pair of `FalconConnector`.
+-}
 type alias GraphImpl =
     Graph Entity ( FalconConnector, FalconConnector )
 
-{-| What a mouse cursor could be touching: either a node or the canvas. -}
+
+{-| What a mouse cursor could be touching: either a node or the canvas.
+-}
 type ViewElement
     = ViewNode Int Vec2
     | Canvas Vec2
 
-{-| The public graph type exposed by this module. -}
+
+{-| The public graph type exposed by this module.
+-}
 type alias FalconGraph =
     { graph : GraphImpl -- The graph itself
     , selected : Maybe ViewElement -- Which (if any) node is currently selected
@@ -121,7 +130,9 @@ type alias FalconGraph =
     , scale : Float -- graph view zoom level
     }
 
-{-| Simulated link between nodes in the graph -}
+
+{-| Simulated link between nodes in the graph
+-}
 type alias Link =
     { source : Int
     , target : Int
@@ -129,7 +140,9 @@ type alias Link =
     , strength : Maybe Float
     }
 
-{-| TEA messages within this view -}
+
+{-| TEA messages within this view
+-}
 type GraphMsg
     = DragStart ViewElement
     | DragAt Vec2
@@ -138,7 +151,9 @@ type GraphMsg
     | ZoomOut
     | StateChange Int String State
 
-{-| Graph status values defined by Falcon -}
+
+{-| Graph status values defined by Falcon
+-}
 type GraphStatus
     = NOGRAPH
     | CONSTRUCTING
@@ -149,7 +164,9 @@ type GraphStatus
     | STOPPING
     | GRAPHERROR
 
-{-| Global top-level key/value mappings provided by Falcon -}
+
+{-| Global top-level key/value mappings provided by Falcon
+-}
 type alias FalconInfo =
     { version : String
     , environment : String
@@ -158,17 +175,23 @@ type alias FalconInfo =
     , test : Bool
     }
 
-{-| Default display width for a node -}
+
+{-| Default display width for a node
+-}
 nodeWidth : Float
 nodeWidth =
     120
 
-{-| Default display height for a node -}
+
+{-| Default display height for a node
+-}
 nodeHeight : Float
 nodeHeight =
     40
 
-{-| Parse a YAML graph definition into a `FalconGraph` structure -}
+
+{-| Parse a YAML graph definition into a `FalconGraph` structure
+-}
 loadGraph : String -> Result String FalconGraph
 loadGraph yaml =
     let
@@ -188,12 +211,16 @@ loadGraph yaml =
                 FalconGraph graph Nothing (vec2 608 801) (vec2 0 0) 1.0
             )
 
-{-| Encode a `FalconGraph` structure into valid YAML text that can be parsed by Falcon -}
+
+{-| Encode a `FalconGraph` structure into valid YAML text that can be parsed by Falcon
+-}
 saveGraph : FalconGraph -> String
 saveGraph graph =
     Encode.toString 4 (encodeFalconGraph graph)
 
-{-| Convert a `FalconGraph` structure into SVG -}
+
+{-| Convert a `FalconGraph` structure into SVG
+-}
 drawGraph : Int -> FalconGraph -> Html GraphMsg
 drawGraph viewHeight graph =
     let
@@ -332,7 +359,9 @@ drawGraph viewHeight graph =
             List.map drawNodeElement nodes
         ]
 
-{-| Change the viewport size -}
+
+{-| Change the viewport size
+-}
 resize : Float -> Float -> FalconGraph -> FalconGraph
 resize width height graph =
     let
@@ -342,12 +371,16 @@ resize width height graph =
     in
     { graph | viewPort = resized }
 
-{-| Reset back to origin pan position and no zoom -}
+
+{-| Reset back to origin pan position and no zoom
+-}
 reset : FalconGraph -> FalconGraph
 reset graph =
     { graph | viewPortOffset = vec2 0 0, scale = 1.0 }
 
-{-| TEA handling of graph messages -}
+
+{-| TEA handling of graph messages
+-}
 update : GraphMsg -> FalconGraph -> ( FalconGraph, Cmd msg )
 update msg graph =
     case msg of
@@ -429,7 +462,9 @@ update msg graph =
             , cmdUpdateState updatedGraph nodeId stateName
             )
 
-{-| Parse a string into a `GraphStatus` -}
+
+{-| Parse a string into a `GraphStatus`
+-}
 status : String -> GraphStatus
 status info =
     case Yaml.fromString decodeInfo info of
