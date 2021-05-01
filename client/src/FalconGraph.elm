@@ -162,7 +162,6 @@ type GraphStatus
     | STARTING
     | PROCESSING
     | STOPPING
-    | GRAPHERROR
 
 
 {-| Global top-level key/value mappings provided by Falcon
@@ -1170,36 +1169,36 @@ mouseOffset graph ve =
 decodeInfo : Yaml.Decoder FalconInfo
 decodeInfo =
     let
-        decodeGraphState : String -> GraphStatus
+        decodeGraphState : String -> Yaml.Decoder GraphStatus
         decodeGraphState state =
             case state of
                 "NOGRAPH" ->
-                    NOGRAPH
+                    Yaml.succeed NOGRAPH
 
                 "CONSTRUCTING" ->
-                    CONSTRUCTING
+                    Yaml.succeed CONSTRUCTING
 
                 "PREPARING" ->
-                    PREPARING
+                    Yaml.succeed PREPARING
 
                 "READY" ->
-                    READY
+                    Yaml.succeed READY
 
                 "STARTING" ->
-                    STARTING
+                    Yaml.succeed STARTING
 
                 "PROCESSING" ->
-                    PROCESSING
+                    Yaml.succeed PROCESSING
 
                 "STOPPING" ->
-                    STOPPING
+                    Yaml.succeed STOPPING
 
                 _ ->
-                    GRAPHERROR
+                    Yaml.fail ("Unknown graph state: " ++ state)
     in
     Yaml.map5 FalconInfo
         (Yaml.field "Falcon version" Yaml.string)
         (Yaml.field "run_environment_root" Yaml.string)
         (Yaml.field "resource_root" Yaml.string)
-        (Yaml.field "graph_state" Yaml.string |> Yaml.map decodeGraphState)
+        (Yaml.field "graph_state" Yaml.string |> Yaml.andThen decodeGraphState)
         (Yaml.field "default_test_flag" Yaml.bool)

@@ -855,7 +855,7 @@ decodeMessage =
         pickDecoder msgType =
             case msgType of
                 "log" ->
-                    Json.field "data" decodeLogMessage
+                    Json.field "data" (Json.map Log LogView.decode)
 
                 "response" ->
                     Json.field "data" decodeResponseMessage
@@ -890,35 +890,6 @@ decodeResponseMessage =
             (Json.list Json.string)
             |> Json.andThen listToTuple
         )
-
-
-decodeLogMessage : Json.Decoder FalconMessage
-decodeLogMessage =
-    -- let
-    --     logLevels =
-    --         Dict.fromList
-    --             [ ( "DEBUG", DEBUG )
-    --             , ( "INFO", INFO )
-    --             , ( "STATE", STATE )
-    --             , ( "EVENT", EVENT )
-    --             , ( "UPDATE", UPDATE )
-    --             , ( "WARNING", WARNING )
-    --             , ( "ERROR", ERROR )
-    --             , ( "FATAL", FATAL )
-    --             ]
-    --     entry : String -> Json.Decoder LogEntry
-    --     entry lvl =
-    --         case Dict.get lvl logLevels of
-    --             Just ctor ->
-    --                 Json.map ctor
-    --                     (Json.map2 LogMessage
-    --                         (Json.map Time.millisToPosix (Json.field "timestamp" Json.int))
-    --                         (Json.field "message" Json.string)
-    --                     )
-    --             Nothing ->
-    --                 Json.fail "Unknown log level"
-    -- in
-    Json.map Log LogView.decode
 
 
 decodeStatusMessage : Json.Decoder FalconMessage
