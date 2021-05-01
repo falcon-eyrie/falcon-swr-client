@@ -1,6 +1,7 @@
 module Main exposing (main)
 
 import Browser
+import Browser.Events exposing (onResize)
 import Element exposing (..)
 import Element.Background as Background
 import Element.Events as Event
@@ -26,7 +27,6 @@ type FalconMessage
     | Response ( List String, List String )
     | Ack (List String)
     | StatusMessage Status.Actor Bool String
-    | UiMessage String ( Float, Float ) ( Float, Float )
 
 
 type Connection
@@ -80,9 +80,10 @@ type Msg
     | ToggleDisplay UserInterface
     | ClearPlot String
     | ResetPlot String
+    | WindowResize Int Int
 
 
-init : { width : Float, height : Float } -> ( Model, Cmd Msg )
+init : { width : Int, height : Int } -> ( Model, Cmd Msg )
 init viewport =
     case windowWidth viewport.width ( True, True, True ) of
         ( graphW, plotW, logW ) ->
@@ -91,7 +92,7 @@ init viewport =
               , graph = Nothing
               , log = LogView.init Time.utc
               , resources = []
-              , viewportSize = { width = truncate viewport.width, height = truncate viewport.height }
+              , viewportSize = { width = viewport.width, height = viewport.height }
               , graphArea = Window True graphW (windowHeight viewport.height)
               , plotArea = Window True plotW (windowHeight viewport.height)
               , logArea = Window True logW (windowHeight viewport.height)
@@ -195,6 +196,27 @@ update msg model =
         ResetPlot plot ->
             ( model, FC.resetPlot plot )
 
+        WindowResize width height ->
+            let
+                displayed : ( Bool, Bool, Bool )
+                displayed =
+                    ( model.graphArea.displayed, model.plotArea.displayed, model.logArea.displayed )
+
+                wHeight : Int
+                wHeight = windowHeight height
+            in
+            case windowWidth width displayed of
+                ( graphW, plotW, logW ) ->
+                    ( { model
+                        | viewportSize = { width = width, height = height }
+                        , graphArea = { displayed = model.graphArea.displayed, width = graphW, height = wHeight }
+                        , plotArea = { displayed = model.plotArea.displayed, width = plotW, height = wHeight }
+                        , logArea = { displayed = model.logArea.displayed, width = logW, height = wHeight }
+                        , graph = Maybe.map (FG.resize (toFloat plotW) (toFloat wHeight - 30)) model.graph
+                      }
+                    , FC.resizePlots
+                    )
+
 
 updateWindowDisplay : Model -> UserInterface -> List Window
 updateWindowDisplay model window =
@@ -224,9 +246,9 @@ updateWindowDisplay model window =
                     ( graphD, plotD, not logD )
 
         wh =
-            windowHeight (toFloat model.viewportSize.height)
+            windowHeight model.viewportSize.height
     in
-    zip displayed (windowWidth (toFloat model.viewportSize.width) displayed) ( wh, wh, wh )
+    zip displayed (windowWidth model.viewportSize.width displayed) ( wh, wh, wh )
         |> List.map (\( s, w, h ) -> Window s w h)
 
 
@@ -264,17 +286,6 @@ connecting c =
 
         _ ->
             c
-
-
-connected : Connection -> Connection
-connected c =
-    case c of
-        Connecting addr ->
-            Connected addr
-
-        _ ->
-            c
-
 
 address : Connection -> String
 address c =
@@ -323,27 +334,6 @@ nativeReceive model data =
               }
             , Cmd.none
             )
-
-        Ok (UiMessage "window" _ ( w, h )) ->
-            let
-                displayed : ( Bool, Bool, Bool )
-                displayed =
-                    ( model.graphArea.displayed, model.plotArea.displayed, model.logArea.displayed )
-            in
-            case windowWidth w displayed of
-                ( graphW, plotW, logW ) ->
-                    ( { model
-                        | viewportSize = { width = truncate w, height = truncate h }
-                        , graphArea = { displayed = model.graphArea.displayed, width = graphW, height = model.graphArea.height }
-                        , plotArea = { displayed = model.plotArea.displayed, width = plotW, height = model.plotArea.height }
-                        , logArea = { displayed = model.logArea.displayed, width = logW, height = model.logArea.height }
-                        , graph = Maybe.map (FG.resize (toFloat plotW) (toFloat model.plotArea.height - 30)) model.graph
-                      }
-                    , Cmd.none
-                    )
-
-        Ok (UiMessage _ _ _) ->
-            ( model, Cmd.none )
 
         Err err ->
             ( { model
@@ -414,21 +404,20 @@ fromResponse model response =
             ( model, Cmd.none )
 
 
-windowWidth : Float -> ( Bool, Bool, Bool ) -> ( Int, Int, Int )
+windowWidth : Int -> ( Bool, Bool, Bool ) -> ( Int, Int, Int )
 windowWidth viewportWidth windows =
     let
-        displayed : Float
+        displayed : Int
         displayed =
             case windows of
                 ( g, p, l ) ->
                     List.filter identity [ g, p, l ]
                         |> List.length
-                        |> toFloat
 
         width : Bool -> Int
         width window =
             if window then
-                floor ((viewportWidth - (60 + (3 - displayed) * 20)) / displayed)
+                (viewportWidth - (60 + (3 - displayed) * 20)) // displayed
 
             else
                 15
@@ -438,9 +427,9 @@ windowWidth viewportWidth windows =
             ( width g, width p, width l )
 
 
-windowHeight : Float -> Int
+windowHeight : Int -> Int
 windowHeight viewportHeight =
-    truncate (viewportHeight - 140)
+    viewportHeight - 140
 
 
 view : Model -> Browser.Document Msg
@@ -876,9 +865,6 @@ decodeMessage =
                 "status" ->
                     decodeStatusMessage
 
-                "ui" ->
-                    decodeUiMessage
-
                 _ ->
                     Json.fail ("Not a valid message type: " ++ msgType)
     in
@@ -935,9 +921,6 @@ decodeLogMessage =
 
 
 
---(Json.field "level" Json.string |> Json.andThen entry)
-
-
 decodeStatusMessage : Json.Decoder FalconMessage
 decodeStatusMessage =
     let
@@ -962,25 +945,23 @@ decodeStatusMessage =
         (Json.field "data" Json.string)
 
 
-decodeUiMessage : Json.Decoder FalconMessage
-decodeUiMessage =
-    Json.map5 (\elem x y w h -> UiMessage elem ( x, y ) ( w, h ))
-        (Json.field "element" Json.string)
-        (Json.field "x" Json.float)
-        (Json.field "y" Json.float)
-        (Json.field "width" Json.float)
-        (Json.field "height" Json.float)
+-- SUBSCRIPTIONS
 
-
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    Sub.batch
+        [ FC.receiveMessage Recv
+        , onResize WindowResize
+        ]
 
 -- MAIN PROGRAM
 
 
-main : Program { width : Float, height : Float } Model Msg
+main : Program { width : Int, height : Int } Model Msg
 main =
     Browser.document
         { init = init
         , view = view
         , update = update
-        , subscriptions = always (FC.receiveMessage Recv)
+        , subscriptions = subscriptions
         }

@@ -5,7 +5,7 @@
  * This module handles the details of opening a connection, retrying failed connections,
  * sending messages, retrying when messages fail to send, and (partially) decoding
  * received messages. These types are derived from those defined in the falcon-bridge and
- * are minimum required definitions (e.g. `FalconEvents` is not passed to Elm so must
+ * are minimum required definitions (e.g. `FalconEvent`s is not passed to Elm so must
  * be fully decoded here, but `FalconLog` messages only require the `category` field
  * so that they can be passed to Elm).
  */
@@ -43,7 +43,7 @@ export const isFalconEvents = (data: unknown): data is FalconEvents => {
     );
 };
 
-export type FalconMessageType = 'log' | 'events' | 'response' | 'pong' | 'ack' | 'status' | 'ui';
+export type FalconMessageType = 'log' | 'events' | 'response' | 'pong' | 'ack' | 'status';
 
 export type FalconMessage = {
     category: FalconMessageType;
@@ -74,29 +74,6 @@ export const statusMessage = (actor: 'Bridge' | 'Falcon', connected: boolean, da
 /** Special purpose constructor for FalconStatusMessage objects. */
 export const errorMessage = (message: string, connected: boolean): FalconMessageStatus => {
     return statusMessage('Bridge', connected, message);
-};
-
-/**
- * Used for communicating changes in UI elemnt sizes to Elm.
- */
-export type FalconMessageUi = FalconMessage & {
-    element: string;
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-};
-
-/** Constructor for FalconMessageUi objects. */
-export const uiMessage = (element: string, x: number, y: number, width: number, height: number): FalconMessageUi => {
-    return {
-        category: 'ui',
-        element,
-        x,
-        y,
-        width,
-        height,
-    };
 };
 
 export type MessageHandler = (message: FalconMessage) => void;

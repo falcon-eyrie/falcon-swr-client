@@ -36,11 +36,10 @@ const errors: Client.ErrorHandler = (message: string, connected: boolean) => {
  */
 const messages: Client.MessageHandler = (message: Client.FalconMessage): void => {
     switch (message.category) {
-        case 'log': /* Falls through */
-        case 'response': /* Falls through */
-        case 'ack': /* Falls through */
-        case 'status': /* Falls through */
-        case 'ui':
+        case 'log' /* Falls through */:
+        case 'response' /* Falls through */:
+        case 'ack' /* Falls through */:
+        case 'status' /* Falls through */:
             app.ports.receiveMessage.send(message);
             break;
 
@@ -94,9 +93,4 @@ app.ports.sendMessage.subscribe((message: string[]) => {
                 break;
         }
     }
-});
-
-// The GUI is responsive based on browser window size adjustments.
-window.addEventListener('resize', () => {
-    messages(Client.uiMessage('window', 0, 0, window.innerWidth, window.innerHeight));
 });
