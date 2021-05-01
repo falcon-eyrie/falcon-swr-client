@@ -350,16 +350,17 @@ fromResponse model response =
     case response of
         ( [ "info" ], [ info ] ) ->
             case FG.status info of
-                NOGRAPH ->
-                    ( model, FC.resources )
+                Ok falconInfo ->
+                    if falconInfo.status == NOGRAPH then
+                        ( model, FC.resources )
 
-                GRAPHERROR ->
-                    ( { model | status = Status.update model.status Status.Falcon True "Falcon is in an error state." }
+                    else
+                        ( model, FC.graphDefinition )
+
+                Err msg ->
+                    ( { model | status = Status.update model.status Status.Falcon True msg }
                     , Cmd.none
                     )
-
-                _ ->
-                    ( model, FC.graphDefinition )
 
         ( [ "graph", "state" ], [ status ] ) ->
             ( { model | status = Status.update model.status Status.Falcon True status }, Cmd.none )

@@ -89,7 +89,7 @@ import TypedSvg.Types
         , Paint(..)
         , Transform(..)
         )
-import Yaml.Decode as Yaml
+import Yaml.Decode as Yaml exposing (Error(..))
 import Yaml.Encode as Encode
 
 
@@ -464,14 +464,20 @@ update msg graph =
 
 {-| Parse a string into a `GraphStatus`
 -}
-status : String -> GraphStatus
+status : String -> Result String FalconInfo
 status info =
-    case Yaml.fromString decodeInfo info of
-        Ok graphInfo ->
-            graphInfo.status
+    let
+        showYamlError : Yaml.Error -> String
+        showYamlError err =
+            case err of
+                Parsing description ->
+                    description
 
-        Err _ ->
-            GRAPHERROR
+                Decoding description ->
+                    description
+    in
+    Yaml.fromString decodeInfo info
+        |> Result.mapError showYamlError
 
 
 
