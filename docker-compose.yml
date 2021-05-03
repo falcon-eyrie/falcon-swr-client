@@ -5,6 +5,8 @@ services:
     build:
       context: .
       dockerfile: .docker/Dockerfile
+    environment:
+      TARGET: ${TARGET}
     command: ./build.sh
     volumes:
       - .:/client-source

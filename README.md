@@ -30,7 +30,7 @@ A docker configuration exists in the supplied `docker-compose.yml` so you only n
 
 On Debian based GNU/Linux distributions you can install the `docker.io` package to get Docker.
 
-Once you have installed Docker you can simply run `docker-compose up` to build the `falcon-swr-client` binary.
+Once you have installed Docker you can simply run `docker-compose up --build` to build the `falcon-swr-client` binary in the release configuration. To build in the debug configuration run `TARGET=debug docker-compose up --build`.
 
 ### Without Docker
 This method is useful for development or building a release binary.
@@ -83,4 +83,4 @@ To build a release:
 You can find the final binary (called `falcon-bridge`) in the `falcon-bridge/target/release` directory.
 
 #### Release
-If you have make installed, run `make` to build a release binary.
+If you have make installed, run `make` to build a release binary, or `make debug` to build a binary with debugging symbols.
