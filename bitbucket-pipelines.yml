@@ -22,7 +22,7 @@ pipelines:
             - sudo apt install -y libzmq3-dev
             - cd falcon-bridge/
             - cargo test
-            - cargo build
+            - cargo check
 
     - step:
         name: 'Build'
