@@ -17,6 +17,7 @@ import Html.Attributes as HA
 import Html.Events
 import Json.Decode as Json
 import LogView exposing (Msg(..))
+import Notifications
 import Status
 import Task
 import Time
@@ -49,7 +50,7 @@ type UserInterface
 
 
 type alias Model =
-    { status : Status.Status
+    { notifications : List Notifications.Notification
     , falcon : Connection
     , graph : Maybe FG.FalconGraph
     , log : LogView.Log
@@ -68,6 +69,7 @@ type Msg
     | Recv Json.Value
     | GraphControl FG.GraphMsg
     | LogControl LogView.Msg
+    | NotificationCtl Notifications.Msg
     | ChangeServerInput String
     | Connect
     | Disconnect
@@ -87,7 +89,7 @@ init : { width : Int, height : Int } -> ( Model, Cmd Msg )
 init viewport =
     case windowWidth viewport.width ( True, True, True ) of
         ( graphW, plotW, logW ) ->
-            ( { status = Status.init
+            ( { notifications = []
               , falcon = NotConnected ""
               , graph = Nothing
               , log = LogView.init Time.utc
@@ -130,6 +132,9 @@ update msg model =
 
         LogControl logMsg ->
             ( { model | log = LogView.update logMsg model.log }, Cmd.none )
+
+        NotificationCtl nMsg ->
+            ( { model | notifications = Notifications.update nMsg model.notifications }, Cmd.none )
 
         ChangeServerInput addrs ->
             ( { model | falcon = NotConnected addrs }, Cmd.none )
@@ -257,15 +262,11 @@ guiLoadGraph : Model -> String -> Model
 guiLoadGraph model graphText =
     case FG.loadGraph graphText of
         Ok data ->
-            { model
-                | graph = Just data
-                , status = Status.resetError model.status
-            }
+            { model | graph = Just data }
 
         Err err ->
             { model
-                | status =
-                    Status.setError model.status err
+                | notifications = Notifications.update (Notifications.New err) model.notifications
             }
 
 
@@ -313,16 +314,14 @@ nativeReceive model data =
 
         Ok (Ack [ "connected", addr ]) ->
             ( { model
-                | status = Status.update model.status Status.Falcon True ""
-                , falcon = Connected addr
+                | falcon = Connected addr
               }
             , FC.status
             )
 
         Ok (Ack [ "disconnected" ]) ->
             ( { model
-                | status = Status.update model.status Status.Falcon False ""
-                , falcon = disconnect model.falcon
+                | falcon = disconnect model.falcon
               }
             , Cmd.none
             )
@@ -331,15 +330,23 @@ nativeReceive model data =
             ( model, Cmd.none )
 
         Ok (StatusMessage actor isConnected message) ->
-            ( { model
-                | status = Status.update model.status actor isConnected message
+            let
+                newModel =
+                    if not isConnected then
+                        { model | falcon = disconnect model.falcon }
+
+                    else
+                        model
+            in
+            ( { newModel
+                | notifications = Notifications.update (Notifications.New message) model.notifications
               }
             , Cmd.none
             )
 
         Err err ->
             ( { model
-                | status = Status.setError model.status <| Json.errorToString err
+                | notifications = Notifications.update (Notifications.New <| Json.errorToString err) model.notifications
               }
             , Cmd.none
             )
@@ -358,12 +365,14 @@ fromResponse model response =
                         ( model, FC.graphDefinition )
 
                 Err msg ->
-                    ( { model | status = Status.update model.status Status.Falcon True msg }
+                    ( { model | notifications = Notifications.update (Notifications.New msg) model.notifications }
                     , Cmd.none
                     )
 
         ( [ "graph", "state" ], [ status ] ) ->
-            ( { model | status = Status.update model.status Status.Falcon True status }, Cmd.none )
+            ( { model | notifications = Notifications.update (Notifications.New status) model.notifications }
+            , Cmd.none
+            )
 
         ( [ "graph", "build", _ ], [ status ] ) ->
             case status of
@@ -371,15 +380,19 @@ fromResponse model response =
                     ( model, FC.graphDefinition )
 
                 _ ->
-                    ( { model | status = Status.update model.status Status.Falcon True status }, Cmd.none )
+                    ( { model | notifications = Notifications.update (Notifications.New status) model.notifications }
+                    , Cmd.none
+                    )
 
         ( [ "graph", "destroy" ], [ status ] ) ->
             case status of
                 "OK" ->
                     ( { model | graph = Nothing }, FC.resources )
 
-                _ ->
-                    ( model, Cmd.none )
+                msg ->
+                    ( { model | notifications = Notifications.update (Notifications.New msg) model.notifications }
+                    , Cmd.none
+                    )
 
         ( [ "graph", "yaml" ], [ yaml ] ) ->
             ( guiLoadGraph model yaml, Cmd.none )
@@ -432,7 +445,7 @@ windowWidth viewportWidth windows =
 
 windowHeight : Int -> Int
 windowHeight viewportHeight =
-    viewportHeight - 140
+    viewportHeight - 120
 
 
 view : Model -> Browser.Document Msg
@@ -450,6 +463,7 @@ view model =
             }
             [ width fill
             , height fill
+            , inFront (map NotificationCtl <| Notifications.view model.notifications)
             ]
             (column
                 [ width fill
@@ -457,7 +471,6 @@ view model =
                 ]
                 [ topBar model
                 , mainApp model
-                , statusBar model.status
                 ]
             )
         ]
@@ -520,26 +533,20 @@ connectionStatus model =
         red =
             rgb255 250 50 50
 
-        bridgeColour =
-            if model.status.bridgeStatus then
-                Font.color green
-
-            else
-                Font.color red
-
         serverColour =
-            if model.status.falconStatus == Nothing then
-                Font.color red
+            case model.falcon of
+                Connected _ ->
+                    Font.color green
 
-            else
-                Font.color green
+                _ ->
+                    Font.color red
     in
     row
         [ spacing 20 ]
         [ connectionStatusInput model.falcon
         , column
             []
-            [ el [ bridgeColour ] (text "Bridge")
+            [ el [ Font.color green ] (text "Bridge")
             , el [ serverColour ] (text "Server")
             ]
         ]
@@ -590,7 +597,7 @@ mainApp model =
         _ ->
             row
                 [ width (maximum model.viewportSize.width fill)
-                , height (maximum (model.viewportSize.height - 120) fill)
+                , height (maximum (model.viewportSize.height - 80) fill)
                 , alignTop
                 , Background.color (rgb255 200 200 200)
                 , padding 10

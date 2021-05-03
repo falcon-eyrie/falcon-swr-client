@@ -52,6 +52,7 @@
       seperate plot. These markers should be filterable.
 - [ ] Display counters for filterd | dropped | stimulation events. Can these be saved (as a file).
 - [ ] JOSS draft paper.
+- [ ] Fix Bridge connection status display
 
 ## Nice to have
 - [-] Windows build of the client [WONTFIX; too difficult to cross compile a windows binary with libzmq]
