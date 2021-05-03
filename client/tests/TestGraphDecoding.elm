@@ -1,13 +1,12 @@
 module TestGraphDecoding exposing (suite)
 
-import Debug
 import Dict
 import Expect
 import FalconGraph exposing (FalconGraph, loadGraph)
 import FalconProcessor exposing (FalconProcessor, StatePermission(..), StateType(..), saveConnector)
 import Graph
-import Test exposing (Test, describe, only, test)
-import Yaml.Decode exposing (Value, fromString, value)
+import Test exposing (Test, describe, test)
+import Yaml.Decode exposing (fromString, value)
 
 
 simpleGraph : String

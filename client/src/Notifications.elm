@@ -32,7 +32,7 @@ update msg notifications =
         ( New "", _ ) ->
             notifications
 
-        ( New n, n1 :: ns ) ->
+        ( New n, n1 :: _ ) ->
             if n == n1 then
                 notifications
 

@@ -33,7 +33,7 @@ import FalconProcessor
         )
 import Force
 import Graph exposing (Edge, Graph, Node, NodeContext)
-import Html exposing (Html, input)
+import Html exposing (Html)
 import Html.Attributes
 import Html.Events exposing (on, onCheck)
 import Html.Events.Extra.Mouse as Mouse
@@ -81,13 +81,10 @@ import TypedSvg.Attributes.InPx
 import TypedSvg.Core exposing (Svg, foreignObject)
 import TypedSvg.Types
     exposing
-        ( AnchorAlignment(..)
-        , CoordinateSystem(..)
+        ( CoordinateSystem(..)
         , FontWeight(..)
         , Length(..)
-        , MarkerCoordinateSystem(..)
         , Paint(..)
-        , Transform(..)
         )
 import Yaml.Decode as Yaml exposing (Error(..))
 import Yaml.Encode as Encode
@@ -930,27 +927,6 @@ drawLinkElement graph edge =
         , markerEnd "url(#arrow)"
         ]
         []
-
-
-handleInput : Int -> String -> State -> String -> GraphMsg
-handleInput nodeId name state input =
-    let
-        newState : State
-        newState =
-            case state.value of
-                Boolean _ ->
-                    state
-
-                Number old ->
-                    State
-                        (Number
-                            (String.toFloat input
-                                |> Maybe.withDefault old
-                            )
-                        )
-                        state.permission
-    in
-    StateChange nodeId name newState
 
 
 handleChecked : Int -> String -> State -> Bool -> GraphMsg

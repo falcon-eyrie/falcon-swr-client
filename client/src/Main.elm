@@ -18,16 +18,20 @@ import Html.Events
 import Json.Decode as Json
 import LogView exposing (Msg(..))
 import Notifications
-import Status
 import Task
 import Time
+
+
+type Actor
+    = Falcon
+    | Bridge
 
 
 type FalconMessage
     = Log LogView.LogMessage
     | Response ( List String, List String )
     | Ack (List String)
-    | StatusMessage Status.Actor Bool String
+    | StatusMessage Actor Bool String
 
 
 type Connection
@@ -605,7 +609,7 @@ mainApp model =
                 ]
                 [ displayResource model
                 , mainPlot model
-                , logArea Time.utc model
+                , logArea model
                 ]
 
 
@@ -653,8 +657,8 @@ mainPlot model =
         ]
 
 
-logArea : Time.Zone -> Model -> Element Msg
-logArea timeZone model =
+logArea : Model -> Element Msg
+logArea model =
     row
         [ width (px model.logArea.width)
         , height (px model.logArea.height)
@@ -828,34 +832,6 @@ inputButton buttonLabel onPress =
             [ Html.text buttonLabel ]
 
 
-statusBar : Status.Status -> Element Msg
-statusBar status =
-    let
-        bg =
-            case status.error of
-                Nothing ->
-                    rgb255 220 255 220
-
-                Just _ ->
-                    rgb255 255 50 50
-
-        statusMessage =
-            case status.error of
-                Nothing ->
-                    "OK"
-
-                Just err ->
-                    "ERROR: " ++ err
-    in
-    row
-        [ width fill
-        , alignBottom
-        , Background.color bg
-        , padding 10
-        ]
-        [ el [ alignLeft ] (text statusMessage) ]
-
-
 decodeMessage : Json.Decoder FalconMessage
 decodeMessage =
     let
@@ -903,16 +879,16 @@ decodeResponseMessage =
 decodeStatusMessage : Json.Decoder FalconMessage
 decodeStatusMessage =
     let
-        decodeActor : Json.Decoder Status.Actor
+        decodeActor : Json.Decoder Actor
         decodeActor =
             Json.string
                 |> Json.andThen
                     (\actor ->
                         if actor == "Bridge" then
-                            Json.succeed Status.Bridge
+                            Json.succeed Bridge
 
                         else if actor == "Falcon" then
-                            Json.succeed Status.Falcon
+                            Json.succeed Falcon
 
                         else
                             Json.fail "Not a valid actor"
