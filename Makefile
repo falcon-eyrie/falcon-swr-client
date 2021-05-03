@@ -2,9 +2,14 @@
 # finally, the combination.
 #
 
-.PHONY: clean all
+.PHONY: clean all debug
 
 all: falcon-swr-client bridge-docs.txz
+
+debug: client/dist/index.html
+	cp client/dist/index.html falcon-bridge/src/index.html
+	cd falcon-bridge && cargo build
+	cp falcon-bridge/target/debug/falcon-bridge falcon-swr-client
 
 client/dist/index.html: client/src/client.ts client/src/constants.ts client/src/FalconControl.elm client/src/FalconGraph.elm client/src/FalconProcessor.elm client/src/index.ts client/src/Main.elm client/src/plot.ts client/src/Status.elm
 	cd client && npm ci && npm run build
