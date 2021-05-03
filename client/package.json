@@ -14,7 +14,7 @@
     "start": "parcel serve src/index.html",
     "build": "parcel build src/index.html",
     "test": "jest --passWithNoTests && elm-test",
-    "lint": "tsc --noEmit && eslint 'src/**/*.ts' --quiet --fix"
+    "lint": "tsc --noEmit && eslint 'src/**/*.ts' --quiet --fix && elm-review"
   },
   "repository": {
     "type": "git",
@@ -40,6 +40,7 @@
     "@typescript-eslint/parser": "^4.14.0",
     "elm": "^0.19.1-5",
     "elm-hot": "^1.1.5",
+    "elm-review": "^2.5.0",
     "elm-test": "^0.19.1-revision4",
     "eslint": "^7.25.0",
     "eslint-config-prettier": "^8.3.0",
