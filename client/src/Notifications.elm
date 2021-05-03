@@ -1,5 +1,8 @@
 module Notifications exposing (Msg(..), Notification, update, view)
 
+{-| Display notification popups when important client events happen.
+-}
+
 import Element exposing (..)
 import Element.Background as Background
 import Element.Border as Border
@@ -8,15 +11,21 @@ import Element.Input as Input
 import List.Extra exposing (removeAt)
 
 
+{-| The data displayed in a notification popup
+-}
 type alias Notification =
     String
 
 
+{-| TEA message
+-}
 type Msg
     = New Notification
     | Close Int
 
 
+{-| TEA update function
+-}
 update : Msg -> List Notification -> List Notification
 update msg notifications =
     case ( msg, notifications ) of
@@ -37,6 +46,8 @@ update msg notifications =
             removeAt i notifications
 
 
+{-| TEA view function
+-}
 view : List Notification -> Element Msg
 view notifications =
     column
@@ -50,6 +61,8 @@ view notifications =
         (List.indexedMap viewNotification notifications)
 
 
+{-| Display a single notification popup
+-}
 viewNotification : Int -> Notification -> Element Msg
 viewNotification index notification =
     el
