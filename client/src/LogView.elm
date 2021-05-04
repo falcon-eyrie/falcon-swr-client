@@ -1,5 +1,8 @@
 module LogView exposing (Log, LogMessage, Msg(..), decode, init, update, view)
 
+{-| Display a table of log messages from Falcon
+-}
+
 import AssocList as Dict exposing (Dict)
 import Colors.Opaque as C
 import Element exposing (..)
@@ -11,6 +14,8 @@ import Json.Decode as Json
 import Time exposing (toHour, toMinute, toSecond)
 
 
+{-| Falcon defined log levels
+-}
 type LogLevel
     = DEBUG
     | INFO
@@ -22,6 +27,8 @@ type LogLevel
     | FATAL
 
 
+{-| Structure of a log message from Falcon
+-}
 type alias LogMessage =
     { level : LogLevel
     , time : Time.Posix
@@ -29,6 +36,9 @@ type alias LogMessage =
     }
 
 
+{-| Application models type to store messages.
+Filtering is done dynamically in the view.
+-}
 type alias Log =
     { filter : List LogLevel
     , timezone : Time.Zone
@@ -36,17 +46,23 @@ type alias Log =
     }
 
 
+{-| Log level display colours
+-}
 type alias LogColour =
     { foreground : Color
     , background : Color
     }
 
 
+{-| TEA message type for this module
+-}
 type Msg
     = NewLogMessage LogMessage
     | LogFilterToggle LogLevel
 
 
+{-| Decode a JSON serialised log message into a `LogMessage`.
+-}
 decode : Json.Decoder LogMessage
 decode =
     let
@@ -86,11 +102,15 @@ decode =
         (Json.field "message" Json.string)
 
 
+{-| TEA: Initialise the model type
+-}
 init : Time.Zone -> Log
 init tz =
     Log [ DEBUG, INFO, STATE, EVENT, UPDATE, WARNING, ERROR, FATAL ] tz []
 
 
+{-| TEA: update the model type
+-}
 update : Msg -> Log -> Log
 update msg log =
     case msg of
@@ -105,6 +125,8 @@ update msg log =
                 { log | filter = filter :: log.filter }
 
 
+{-| Display checkboxes for log levels to filter messages
+-}
 logfilter : List LogLevel -> Element Msg
 logfilter filters =
     let
@@ -128,6 +150,8 @@ logfilter filters =
         )
 
 
+{-| TEA: View the log messages table
+-}
 view : Log -> Element Msg
 view log =
     column
@@ -162,6 +186,8 @@ view log =
         ]
 
 
+{-| Mapping of log level to label colours
+-}
 colours : Dict LogLevel LogColour
 colours =
     Dict.fromList
@@ -176,6 +202,8 @@ colours =
         ]
 
 
+{-| Convert a log level into a string
+-}
 showLogLevel : LogLevel -> String
 showLogLevel ll =
     case ll of
@@ -204,10 +232,9 @@ showLogLevel ll =
             "FATAL"
 
 
-
--- https://jsfiddle.net/q31mb08L/2/
-
-
+{-| Display a label for the log level.
+Prototype at: <https://jsfiddle.net/q31mb08L/2/>
+-}
 labelWidget : LogMessage -> Element msg
 labelWidget msg =
     let
@@ -235,6 +262,8 @@ labelWidget msg =
         (el [ centerX, centerY ] (text <| showLogLevel msg.level))
 
 
+{-| Display the time that a log message was sent
+-}
 timeWidget : Time.Zone -> LogMessage -> Element msg
 timeWidget tz msg =
     text

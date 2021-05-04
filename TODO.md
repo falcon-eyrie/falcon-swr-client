@@ -32,7 +32,7 @@
 - [x] MINOR: Make the resources list prettier (keep only graph:// is fine)
 - [-] Developer documentation
   - [x] How to build with and without docker
-  - [ ] Module programmers documentation
+  - [x] Module programmers documentation
 - [x] Remove bridge downscaling and improve plot performance
 
 ## Beta 1 (6-May)
