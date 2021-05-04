@@ -53,13 +53,12 @@ type Message
 
   - `Connect` to Falcon with an address,
   - `Disconnect` from Falcon, or
-  - `Terminate` the bridge.
+  - `Terminate` the bridge (this is implemented in the bridge, just not here).
 
 -}
 type ControlMethod
     = Connect String
     | Disconnect
-    | Terminate
 
 
 {-| Convert a `Message` into a string
@@ -99,10 +98,6 @@ message m =
                 Disconnect ->
                     Encode.object
                         [ ( "method", Encode.string "disconnect" ) ]
-
-                Terminate ->
-                    Encode.object
-                        [ ( "method", Encode.string "terminate" ) ]
 
         argEncoder : Encode.Value
         argEncoder =

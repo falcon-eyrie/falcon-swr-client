@@ -1,5 +1,13 @@
 module Main exposing (main)
 
+{-| The main GUI entry point.
+
+This is a standard Elm TEA application. There is an `update` and a `view` function
+with some helper functions. View related functions are grouped together, and update
+related functions are grouped together.
+
+-}
+
 import Browser
 import Browser.Events exposing (onResize)
 import Element exposing (..)
@@ -27,6 +35,8 @@ type Actor
     | Bridge
 
 
+{-| The types of message that can be received from outside the application
+-}
 type FalconMessage
     = Log LogView.LogMessage
     | Response ( List String, List String )
@@ -34,12 +44,16 @@ type FalconMessage
     | StatusMessage Actor Bool String
 
 
+{-| Connection status for the Bridge and Falcon
+-}
 type Connection
     = NotConnected String
     | Connecting String
     | Connected String
 
 
+{-| An internal application window
+-}
 type alias Window =
     { displayed : Bool
     , width : Int
@@ -47,15 +61,17 @@ type alias Window =
     }
 
 
+{-| User interface window elements
+-}
 type UserInterface
     = GraphArea
-    | PlotArea
     | LogArea
 
 
 type alias Model =
     { notifications : List Notifications.Notification
     , falcon : Connection
+    , bridge : Connection
     , graph : Maybe FG.FalconGraph
     , log : LogView.Log
     , resources : List String
@@ -95,6 +111,7 @@ init viewport =
         ( graphW, plotW, logW ) ->
             ( { notifications = []
               , falcon = NotConnected ""
+              , bridge = Connected ""
               , graph = Nothing
               , log = LogView.init Time.utc
               , resources = []
@@ -105,6 +122,10 @@ init viewport =
               }
             , Cmd.none
             )
+
+
+
+-- UPDATE and helpers
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -185,19 +206,18 @@ update msg model =
             ( { model | graph = Maybe.map FG.reset model.graph }, Cmd.none )
 
         ToggleDisplay window ->
-            case updateWindowDisplay model window of
-                [ graphWindow, plotWindow, logWindow ] ->
-                    ( { model
-                        | graphArea = graphWindow
-                        , plotArea = plotWindow
-                        , logArea = logWindow
-                        , graph = Maybe.map (FG.resize (toFloat graphWindow.width) (toFloat graphWindow.height)) model.graph
-                      }
-                    , FC.resizePlots
-                    )
-
-                _ ->
-                    ( model, Cmd.none )
+            let
+                ( graphWindow, plotWindow, logWindow ) =
+                    updateWindowDisplay model window
+            in
+            ( { model
+                | graphArea = graphWindow
+                , plotArea = plotWindow
+                , logArea = logWindow
+                , graph = Maybe.map (FG.resize (toFloat graphWindow.width) (toFloat graphWindow.height)) model.graph
+              }
+            , FC.resizePlots
+            )
 
         ClearPlot plot ->
             ( model, FC.clearPlot plot )
@@ -228,7 +248,7 @@ update msg model =
                     )
 
 
-updateWindowDisplay : Model -> UserInterface -> List Window
+updateWindowDisplay : Model -> UserInterface -> ( Window, Window, Window )
 updateWindowDisplay model window =
     let
         graphD =
@@ -240,17 +260,14 @@ updateWindowDisplay model window =
         logD =
             model.logArea.displayed
 
-        zip : ( a, a, a ) -> ( b, b, b ) -> ( c, c, c ) -> List ( a, b, c )
-        zip ( a1, a2, a3 ) ( b1, b2, b3 ) ( c1, c2, c3 ) =
-            [ ( a1, b1, c1 ), ( a2, b2, c2 ), ( a3, b3, c3 ) ]
+        zipWindows : ( Bool, Bool, Bool ) -> ( Int, Int, Int ) -> ( Int, Int, Int ) -> ( Window, Window, Window )
+        zipWindows ( a1, a2, a3 ) ( b1, b2, b3 ) ( c1, c2, c3 ) =
+            ( Window a1 b1 c1, Window a2 b2 c2, Window a3 b3 c3 )
 
         displayed =
             case window of
                 GraphArea ->
                     ( not graphD, plotD, logD )
-
-                PlotArea ->
-                    ( graphD, not plotD, logD )
 
                 LogArea ->
                     ( graphD, plotD, not logD )
@@ -258,8 +275,7 @@ updateWindowDisplay model window =
         wh =
             windowHeight model.viewportSize.height
     in
-    zip displayed (windowWidth model.viewportSize.width displayed) ( wh, wh, wh )
-        |> List.map (\( s, w, h ) -> Window s w h)
+    zipWindows displayed (windowWidth model.viewportSize.width displayed) ( wh, wh, wh )
 
 
 guiLoadGraph : Model -> String -> Model
@@ -336,11 +352,15 @@ nativeReceive model data =
         Ok (StatusMessage actor isConnected message) ->
             let
                 newModel =
-                    if not isConnected then
-                        { model | falcon = disconnect model.falcon }
+                    case ( actor, isConnected ) of
+                        ( Falcon, False ) ->
+                            { model | falcon = disconnect model.falcon }
 
-                    else
-                        model
+                        ( Bridge, False ) ->
+                            { model | bridge = disconnect model.falcon }
+
+                        ( _, True ) ->
+                            model
             in
             ( { newModel
                 | notifications = Notifications.update (Notifications.New message) model.notifications
@@ -402,20 +422,7 @@ fromResponse model response =
             ( guiLoadGraph model yaml, Cmd.none )
 
         ( [ "resources", "list", "graphs" ], resources ) ->
-            ( { model
-                | resources =
-                    List.map
-                        (\r ->
-                            if String.endsWith "\n" r then
-                                String.dropRight 1 r
-
-                            else
-                                r
-                        )
-                        resources
-              }
-            , Cmd.none
-            )
+            ( { model | resources = resources }, Cmd.none )
 
         ( [ "resources", "graphs", _ ], [ graph ] ) ->
             ( model, FC.build graph )
@@ -450,6 +457,10 @@ windowWidth viewportWidth windows =
 windowHeight : Int -> Int
 windowHeight viewportHeight =
     viewportHeight - 120
+
+
+
+-- VIEW and helpers
 
 
 view : Model -> Browser.Document Msg
@@ -537,8 +548,9 @@ connectionStatus model =
         red =
             rgb255 250 50 50
 
-        serverColour =
-            case model.falcon of
+        connectionColour : Connection -> Attr decorative msg
+        connectionColour connection =
+            case connection of
                 Connected _ ->
                     Font.color green
 
@@ -550,8 +562,8 @@ connectionStatus model =
         [ connectionStatusInput model.falcon
         , column
             []
-            [ el [ Font.color green ] (text "Bridge")
-            , el [ serverColour ] (text "Server")
+            [ el [ connectionColour model.bridge ] (text "Bridge")
+            , el [ connectionColour model.falcon ] (text "Falcon")
             ]
         ]
 
@@ -830,6 +842,10 @@ inputButton buttonLabel onPress =
         Html.button
             [ Html.Events.onClick onPress ]
             [ Html.text buttonLabel ]
+
+
+
+-- MESSAGE DECODING
 
 
 decodeMessage : Json.Decoder FalconMessage
