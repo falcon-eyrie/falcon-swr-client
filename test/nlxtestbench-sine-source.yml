@@ -1,0 +1,15 @@
+network:
+  ip: 127.0.0.1
+  port: 5000
+stream:
+  rate: 5000 Hz
+  npackets: 0
+  autostart: -1
+sources: 
+  - class: sine
+    options:
+       offset: 0.
+       amplitude: 1.
+       frequency: 1.
+       sampling_rate: 32000
+       noise_stdev: 0

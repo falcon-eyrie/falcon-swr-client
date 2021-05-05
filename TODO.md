@@ -33,6 +33,7 @@
 - [-] Developer documentation
   - [x] How to build with and without docker
   - [x] Module programmers documentation
+  - [x] architecture.md
 - [x] Remove bridge downscaling and improve plot performance
 
 ## Beta 1 (6-May)
@@ -46,13 +47,14 @@
   - (timestamp, ripple detection ignored | filtered | ... )
 - [ ] Tests
 - [ ] Display Falcon server version
+- [ ] Show hints for key combinations to interact with the plot
 
 ## Beta 2 (1-Jun)
 - [ ] Add in interactive markers for (filterd | dropped | stimulation) events that can be clicked and zoomed. Maybe in a
       seperate plot. These markers should be filterable.
 - [ ] Display counters for filterd | dropped | stimulation events. Can these be saved (as a file).
 - [ ] JOSS draft paper.
-- [ ] Fix Bridge connection status display
+- [x] Fix Bridge connection status display
 
 ## Nice to have
 - [-] Windows build of the client [WONTFIX; too difficult to cross compile a windows binary with libzmq]

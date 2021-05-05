@@ -1,17 +1,34 @@
 module FalconGraph exposing
-    ( FalconGraph
-    , GraphMsg
-    , GraphStatus(..)
-    , drawGraph
-    , loadGraph
-    , reset
-    , resize
-    , saveGraph
-    , status
-    , update
+    ( FalconGraph, GraphMsg, GraphStatus(..)
+    , loadGraph, saveGraph
+    , update, status
+    , drawGraph, reset, resize
     )
 
 {-| This module deals with building, displaying, and modifying a Falcon graph from its YAML definition and back.
+
+  - Decoding a YAML graph description into a `FalconGraph` data structure.
+  - Writing a `FalconGraph` to a YAML string.
+  - Changing values in a graph (such as states).
+  - Displaying the graph as an SVG with interactivity.
+
+@docs FalconGraph, GraphMsg, GraphStatus
+
+
+# Decoding and encoding graphs
+
+@docs loadGraph, saveGraph
+
+
+# Changing the graph
+
+@docs update, status
+
+
+# Displaying the graph
+
+@docs drawGraph, reset, resize
+
 -}
 
 import Basics.Extra exposing (uncurry)

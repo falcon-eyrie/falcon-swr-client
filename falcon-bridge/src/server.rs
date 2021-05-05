@@ -32,12 +32,14 @@ use crate::error;
 use crate::model;
 use crate::proxy::Proxy;
 
+/// A `Server` listens on a TCP port `port` and forwards messages to a `Proxy`
 pub struct Server {
     port: u16,
     proxy: Arc<Proxy>,
 }
 
 impl Server {
+    /// Create a new server.
     pub fn new(port: u16) -> Self {
         Server {
             port,
@@ -45,6 +47,7 @@ impl Server {
         }
     }
 
+    /// Run the server.
     pub async fn run(&self) {
         // proxy_receiver is given to the Proxy. All clients send messages on this
         // channel to the Proxy.
@@ -98,6 +101,7 @@ impl Server {
         self.proxy.terminate().await;
     }
 
+    /// Accept a websocket connection and create a new `Client`
     async fn process_client(
         proxy: Arc<Proxy>,
         web_socket: WebSocket,
@@ -134,6 +138,7 @@ impl Server {
     }
 }
 
+/// Treat the `Proxy` subscription as an infinite stream of messages
 fn stream_subscription(
     mut subscription: broadcast::Receiver<model::OutputParcel>,
 ) -> impl Stream<Item = result::Result<model::OutputParcel, broadcast::error::RecvError>> {

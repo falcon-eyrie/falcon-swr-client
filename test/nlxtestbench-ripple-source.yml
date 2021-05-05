@@ -1,0 +1,18 @@
+sources: 
+  - class: ripple 
+    options: 
+       convert_byte_order: false 
+       ripple amplitude: 1000000 
+       ripple param: 
+          9: 
+             duration: 10 
+             interval: 5 
+          13: 
+             duration: 7 
+             interval: 50 
+          20: 
+             duration: 7 
+             interval: 50 
+          '*': 
+             duration: 0 
+             interval: 10

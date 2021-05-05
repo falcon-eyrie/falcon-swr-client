@@ -84,3 +84,20 @@ You can find the final binary (called `falcon-bridge`) in the `falcon-bridge/tar
 
 #### Release
 If you have make installed, run `make` to build a release binary, or `make debug` to build a binary with debugging symbols.
+
+## End-to-End Testing
+You will need to have `falcon` and `nlxtestbench` executables from Falcon.
+
+**Run a simulated data source**: `nlxtestbench -c test/nlxtestbench-ripple-source.yml`
+**Start Falcon**: `falcon`
+**Run the Bridge with debug logging**: `RUST_LOG=debug cargo run`
+**Start the GUI**: `npm run start`
+
+You can load a test graph from `test/ripple_detection_graph.yml`. Running this graph
+will display data in the plot.
+
+## Contributing
+
+This project is licensed under the [GPLv3 or later](https://www.gnu.org/licenses/gpl-3.0.en.html), see [LICENSE](./LICENSE).
+
+You might find exploring the [architecture](doc/architecture.md) document useful to get started.
