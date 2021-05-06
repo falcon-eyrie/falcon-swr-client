@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::falcon;
 use crate::model;
 
-const GIT_VERSION: &str = git_version!();
+const GIT_VERSION: &str = git_version!(args = ["--tags", "--long", "--dirty=-modified"]);
 const CHANNEL_SIZE: usize = 1000;
 
 /// A `Proxy` stores the source of a broadcast channel, the set of subscribed clients, and
