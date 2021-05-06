@@ -2,7 +2,7 @@ port module FalconControl exposing
     ( build, destroy, getGraph, graphDefinition, resources, start, status, stop, update
     , connect, disconnect
     , clearPlot, resizePlots, resetPlot
-    , receiveMessage
+    , bridgeVersion, receiveMessage
     )
 
 {-| A central point for communicating with other (non-Elm) components of the system (especially Falcon).
@@ -59,6 +59,7 @@ type Message
 type ControlMethod
     = Connect String
     | Disconnect
+    | Version
 
 
 {-| Convert a `Message` into a string
@@ -98,6 +99,10 @@ message m =
                 Disconnect ->
                     Encode.object
                         [ ( "method", Encode.string "disconnect" ) ]
+
+                Version ->
+                    Encode.object
+                        [ ( "method", Encode.string "version" ) ]
 
         argEncoder : Encode.Value
         argEncoder =
@@ -231,6 +236,14 @@ disconnect : Cmd msg
 disconnect =
     sendMessage <|
         message (Control Disconnect)
+
+
+{-| Get the Bridge version.
+-}
+bridgeVersion : Cmd msg
+bridgeVersion =
+    sendMessage <|
+        message (Control Version)
 
 
 

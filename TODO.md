@@ -46,7 +46,7 @@
   - (debug info, ...)
   - (timestamp, ripple detection ignored | filtered | ... )
 - [ ] Tests
-- [ ] Display Falcon server version
+- [x] Display Falcon server version and client version
 - [ ] Show hints for key combinations to interact with the plot
 
 ## Beta 2 (1-Jun)

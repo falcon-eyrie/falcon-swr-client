@@ -95,6 +95,10 @@ pub enum ProxyControl {
     /// Kill the proxy process.
     #[serde(rename = "terminate")]
     Terminate,
+
+    /// Request the Bridge version string
+    #[serde(rename = "version")]
+    Version,
 }
 
 /// Represents the structure of a message from a connected Client. All

@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::sync;
 
 use futures::StreamExt;
+use git_version::git_version;
 use log::{debug, error};
 use tokio::sync::mpsc;
 use tokio::sync::{broadcast, RwLock};
@@ -21,6 +22,7 @@ use uuid::Uuid;
 use crate::falcon;
 use crate::model;
 
+const GIT_VERSION: &str = git_version!();
 const CHANNEL_SIZE: usize = 1000;
 
 /// A `Proxy` stores the source of a broadcast channel, the set of subscribed clients, and
@@ -201,6 +203,14 @@ impl Proxy {
                 self.falcon_client.write().unwrap().terminate();
                 vec![String::from("terminated")]
             }
+            model::ProxyControl::Version => vec![
+                String::from("version"),
+                format!(
+                    "{} ({})",
+                    GIT_VERSION,
+                    std::env!("CARGO_PKG_VERSION", "????")
+                ),
+            ],
         };
 
         self.send(model::ProxyMessage::Ack(result)).await;

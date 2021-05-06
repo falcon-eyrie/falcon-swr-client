@@ -49,7 +49,7 @@ type FalconMessage
 type Connection
     = NotConnected String
     | Connecting String
-    | Connected String
+    | Connected { address : String, version : String }
 
 
 {-| An internal application window
@@ -111,7 +111,7 @@ init viewport =
         ( graphW, plotW, logW ) ->
             ( { notifications = []
               , falcon = NotConnected ""
-              , bridge = Connected ""
+              , bridge = NotConnected ""
               , graph = Nothing
               , log = LogView.init Time.utc
               , resources = []
@@ -120,7 +120,7 @@ init viewport =
               , plotArea = Window True plotW (windowHeight viewport.height)
               , logArea = Window True logW (windowHeight viewport.height)
               }
-            , Cmd.none
+            , FC.bridgeVersion
             )
 
 
@@ -173,7 +173,7 @@ update msg model =
 
                 _ ->
                     ( { model | falcon = connecting model.falcon }
-                    , FC.connect (address model.falcon)
+                    , FC.connect (connectionAddress model.falcon)
                     )
 
         Disconnect ->
@@ -293,8 +293,8 @@ guiLoadGraph model graphText =
 disconnect : Connection -> Connection
 disconnect c =
     case c of
-        Connected addr ->
-            NotConnected addr
+        Connected { address } ->
+            NotConnected address
 
         _ ->
             c
@@ -310,8 +310,8 @@ connecting c =
             c
 
 
-address : Connection -> String
-address c =
+connectionAddress : Connection -> String
+connectionAddress c =
     case c of
         NotConnected addr ->
             addr
@@ -319,8 +319,21 @@ address c =
         Connecting addr ->
             addr
 
-        Connected addr ->
-            addr
+        Connected { address } ->
+            address
+
+
+connectionVersion : Connection -> String
+connectionVersion c =
+    case c of
+        NotConnected _ ->
+            "Not connected"
+
+        Connecting addr ->
+            "Connecting to " ++ addr ++ "..."
+
+        Connected { version } ->
+            version
 
 
 nativeReceive : Model -> Json.Value -> ( Model, Cmd Msg )
@@ -332,10 +345,8 @@ nativeReceive model data =
         Ok (Response response) ->
             fromResponse model response
 
-        Ok (Ack [ "connected", addr ]) ->
-            ( { model
-                | falcon = Connected addr
-              }
+        Ok (Ack [ "connected", _ ]) ->
+            ( model
             , FC.status
             )
 
@@ -346,8 +357,21 @@ nativeReceive model data =
             , Cmd.none
             )
 
-        Ok (Ack _) ->
-            ( model, Cmd.none )
+        Ok (Ack [ "version", version ]) ->
+            ( { model
+                | bridge = Connected { address = "", version = version }
+              }
+            , Cmd.none
+            )
+
+        Ok (Ack unknown) ->
+            ( { model
+                | notifications =
+                    Notifications.update (Notifications.New <| "Unknown Ack: [" ++ String.join ", " unknown ++ "]")
+                        model.notifications
+              }
+            , Cmd.none
+            )
 
         Ok (StatusMessage actor isConnected message) ->
             let
@@ -365,7 +389,7 @@ nativeReceive model data =
             ( { newModel
                 | notifications = Notifications.update (Notifications.New message) model.notifications
               }
-            , Cmd.none
+            , FC.bridgeVersion
             )
 
         Err err ->
@@ -382,11 +406,21 @@ fromResponse model response =
         ( [ "info" ], [ info ] ) ->
             case FG.status info of
                 Ok falconInfo ->
+                    let
+                        newModel =
+                            { model
+                                | falcon =
+                                    Connected
+                                        { address = connectionAddress model.falcon
+                                        , version = falconInfo.version
+                                        }
+                            }
+                    in
                     if falconInfo.status == NOGRAPH then
-                        ( model, FC.resources )
+                        ( newModel, FC.resources )
 
                     else
-                        ( model, FC.graphDefinition )
+                        ( newModel, FC.graphDefinition )
 
                 Err msg ->
                     ( { model | notifications = Notifications.update (Notifications.New msg) model.notifications }
@@ -525,12 +559,12 @@ connectionStatusInput connection =
                 [ Font.color (rgb255 255 255 255) ]
                 (text ("Connecting to... (" ++ a ++ ")"))
 
-        Connected a ->
+        Connected { address } ->
             row
                 [ Font.color (rgb255 255 255 255)
                 , spacing 20
                 ]
-                [ text ("Connected to " ++ a)
+                [ text ("Connected to " ++ address)
                 , Input.button
                     [ Font.color (rgb255 255 0 0) ]
                     { onPress = Just Disconnect
@@ -562,8 +596,16 @@ connectionStatus model =
         [ connectionStatusInput model.falcon
         , column
             []
-            [ el [ connectionColour model.bridge ] (text "Bridge")
-            , el [ connectionColour model.falcon ] (text "Falcon")
+            [ el
+                [ connectionColour model.bridge
+                , htmlAttribute <| HA.title (connectionVersion model.bridge)
+                ]
+                (text "Bridge")
+            , el
+                [ connectionColour model.falcon
+                , htmlAttribute <| HA.title (connectionVersion model.falcon)
+                ]
+                (text "Falcon")
             ]
         ]
 
