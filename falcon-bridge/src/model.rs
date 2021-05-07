@@ -90,7 +90,7 @@ pub enum ProxyControl {
 
     /// Disconnect from a Falcon server.
     #[serde(rename = "disconnect")]
-    Disconnect,
+    Disconnect(String),
 
     /// Kill the proxy process.
     #[serde(rename = "terminate")]
@@ -120,20 +120,29 @@ pub enum ClientRequest {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "category", content = "data")]
 pub enum ProxyMessage {
+    /// Response to a ping message
     #[serde(rename = "pong")]
     Pong,
 
+    /// Log messages from Falcon
     #[serde(rename = "log")]
     Log(FalconLog),
 
+    /// Event messages from Falcon
     #[serde(rename = "events")]
     Events(FalconEvents),
 
+    /// Response from Falcon to a client request
     #[serde(rename = "response")]
     Response(Vec<Vec<String>>),
 
+    /// Bridge acknowledgement of a client request
     #[serde(rename = "ack")]
     Ack(Vec<String>),
+
+    /// Bridge error
+    #[serde(rename = "error")]
+    Error(String),
 }
 
 /// Wraps a message from the Server to the Proxy.

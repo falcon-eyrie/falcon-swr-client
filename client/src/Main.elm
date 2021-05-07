@@ -24,6 +24,7 @@ import Html
 import Html.Attributes as HA
 import Html.Events
 import Json.Decode as Json
+import Loading
 import LogView exposing (Msg(..))
 import Notifications
 import Task
@@ -40,8 +41,9 @@ type Actor
 type FalconMessage
     = Log LogView.LogMessage
     | Response ( List String, List String )
-    | Ack (List String)
+    | Ack (List String) -- Emitted by the bridge: successful response from the bridge
     | StatusMessage Actor Bool String
+    | BridgeError String -- Emitted by the bridge when it can't handle an error
 
 
 {-| Connection status for the Bridge and Falcon
@@ -178,7 +180,7 @@ update msg model =
 
         Disconnect ->
             ( { model | falcon = disconnect model.falcon, graph = Nothing, resources = [] }
-            , FC.disconnect
+            , FC.disconnect (connectionAddress model.falcon)
             )
 
         SelectResource res ->
@@ -296,6 +298,9 @@ disconnect c =
         Connected { address } ->
             NotConnected address
 
+        Connecting address ->
+            NotConnected address
+
         _ ->
             c
 
@@ -350,7 +355,7 @@ nativeReceive model data =
             , FC.status
             )
 
-        Ok (Ack [ "disconnected" ]) ->
+        Ok (Ack [ "disconnected", _ ]) ->
             ( { model
                 | falcon = disconnect model.falcon
               }
@@ -390,6 +395,13 @@ nativeReceive model data =
                 | notifications = Notifications.update (Notifications.New message) model.notifications
               }
             , FC.bridgeVersion
+            )
+
+        Ok (BridgeError error) ->
+            ( { model
+                | notifications = Notifications.update (Notifications.New error) model.notifications
+              }
+            , FC.disconnect (connectionAddress model.falcon)
             )
 
         Err err ->
@@ -652,6 +664,19 @@ mainApp model =
                 ]
                 (addressInput addr)
 
+        Connecting _ ->
+            el
+                [ Background.color (rgb255 200 200 200)
+                , width fill
+                , height fill
+                ]
+                (el
+                    [ centerX, centerY ]
+                    (html <|
+                        Loading.render Loading.Sonar Loading.defaultConfig Loading.On
+                    )
+                )
+
         _ ->
             row
                 [ width (maximum model.viewportSize.width fill)
@@ -907,6 +932,9 @@ decodeMessage =
 
                 "status" ->
                     decodeStatusMessage
+
+                "error" ->
+                    Json.map BridgeError (Json.field "data" Json.string)
 
                 _ ->
                     Json.fail ("Not a valid message type: " ++ msgType)

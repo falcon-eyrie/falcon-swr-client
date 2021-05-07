@@ -58,7 +58,7 @@ type Message
 -}
 type ControlMethod
     = Connect String
-    | Disconnect
+    | Disconnect String
     | Version
 
 
@@ -96,9 +96,11 @@ message m =
                         , ( "args", Encode.string addr )
                         ]
 
-                Disconnect ->
+                Disconnect addr ->
                     Encode.object
-                        [ ( "method", Encode.string "disconnect" ) ]
+                        [ ( "method", Encode.string "disconnect" )
+                        , ( "args", Encode.string addr )
+                        ]
 
                 Version ->
                     Encode.object
@@ -232,10 +234,10 @@ connect addrs =
 
 {-| Disconnect from Falcon.
 -}
-disconnect : Cmd msg
-disconnect =
+disconnect : String -> Cmd msg
+disconnect addrs =
     sendMessage <|
-        message (Control Disconnect)
+        message (Control (Disconnect addrs))
 
 
 {-| Get the Bridge version.

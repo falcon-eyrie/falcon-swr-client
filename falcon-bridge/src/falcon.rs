@@ -16,6 +16,7 @@
 //! handle the details of communication with Falcon). The interface only
 //! consists of the `FalconClient` and a set of channels.
 
+use std::borrow::BorrowMut;
 use std::convert::TryFrom;
 use std::default::Default;
 use std::sync::{Arc, RwLock};
@@ -27,6 +28,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
+use crate::error::{Error, Result};
 use crate::model::{FalconEvents, FalconLog, FalconSignal, ProxyMessage};
 
 const REQ_POLL_TIMEOUT: i64 = 5000; // ms
@@ -45,6 +47,13 @@ pub struct FalconRequest {
 
     /// The Falcon command to send.
     pub data: Vec<String>,
+}
+
+#[derive(Debug)]
+pub enum Request {
+    Connect(String),
+    Disconnect(String),
+    Falcon(FalconRequest),
 }
 
 /// A message describing a response to a request.
@@ -125,48 +134,87 @@ impl FalconClient {
     }
 }
 
+/// Used to indicate intentionally quiting the thread
+/// or that the request socket should be recovered.
+#[derive(PartialEq)]
+enum ExitCondition {
+    Recover,
+    Quit,
+}
+
 /// Handle the synchronisation of requests to Falcon and replies from Falcon
 ///
 /// This function should be run in its own thread. Requests come from the Proxy
 /// and responses are forwarded to the Proxy. The Proxy is responsible for forwarding
 /// these responses to the correct client.
+///
+/// This function implments the [Lazy Pirate](https://zguide.zeromq.org/docs/chapter4/#Client-Side-Reliability-Lazy-Pirate-Pattern)
+/// Client-side reliability pattern. To achieve this a helper function is used to
+/// create and drop a socket when an error condition is met. If the requests
+/// thread should continue to operate then it simply calls the helper function
+/// ([`run_requests`]) again which creates a new socket.
 pub fn requests(
     client: Arc<RwLock<FalconClient>>,
-    tx: mpsc::Sender<FalconResponse>,
-    mut rx: mpsc::Receiver<FalconRequest>,
+    tx: mpsc::Sender<Result<FalconResponse>>,
+    mut rx: mpsc::Receiver<Request>,
 ) {
-    let mut connected = false;
-    let mut address = String::from("");
+    while client.read().unwrap().running {
+        if ExitCondition::Quit == run_requests(client.clone(), &tx, rx.borrow_mut()) {
+            break;
+        }
+    }
 
+    info!(r#"Falcon requests thread exiting"#);
+}
+
+fn run_requests(
+    client: Arc<RwLock<FalconClient>>,
+    tx: &mpsc::Sender<Result<FalconResponse>>,
+    rx: &mut mpsc::Receiver<Request>,
+) -> ExitCondition {
+    let mut exit = ExitCondition::Recover;
     let socket = client.read().unwrap().context.socket(zmq::REQ).unwrap();
+    if let Err(err) = socket.set_linger(0) {
+        error!("Could not change zmq socket linger value: {}", err);
+    }
 
     while client.read().unwrap().running {
         match rx.blocking_recv() {
             Some(req) => {
-                match &client.read().unwrap().server_address {
-                    Some(addr) => {
-                        if !connected {
-                            if let Ok(()) =
-                                socket.connect(format!("tcp://{}:{}", addr, REQUEST_PORT).as_str())
-                            {
-                                debug!("Connected to tcp://{}:{}", addr, REQUEST_PORT);
-                                connected = true;
-                                address = addr.clone();
-                            } else {
-                                error!("Could not connect to tcp://{}:{}", addr, REQUEST_PORT);
-                            }
+                match req {
+                    Request::Connect(addr) => {
+                        if let Ok(()) =
+                            socket.connect(format!("tcp://{}:{}", addr, REQUEST_PORT).as_str())
+                        {
+                            debug!("Connected to tcp://{}:{}", addr, REQUEST_PORT);
+                        } else {
+                            error!("Could not connect to tcp://{}:{}", addr, REQUEST_PORT);
                         }
-
+                    }
+                    Request::Disconnect(addr) => {
+                        if let Err(err) =
+                            socket.disconnect(format!("tcp://{}:{}", addr, REQUEST_PORT).as_str())
+                        {
+                            error!(
+                                "Could not disconnect from tcp://{}:{} --> {:?}",
+                                addr, REQUEST_PORT, err
+                            );
+                        } else {
+                            debug!("Disconnected from tcp://{}:{}", addr, REQUEST_PORT);
+                        }
+                        break; // Force dropping the socket.
+                    }
+                    Request::Falcon(request) => {
                         loop {
                             // Send to socket, retrying on timeout
-                            debug!("Sending request: {:?}", req);
-                            match socket.send_multipart(req.data.iter(), 0) {
+                            debug!("Sending request: {:?}", request);
+                            match socket.send_multipart(request.data.iter(), 0) {
                                 Ok(_) => match socket.poll(zmq::POLLIN, REQ_POLL_TIMEOUT) {
                                     Ok(1) => {
                                         let response = FalconResponse {
-                                            to: req.from,
+                                            to: request.from,
                                             data: vec![
-                                                req.data,
+                                                request.data,
                                                 socket
                                                     .recv_multipart(0)
                                                     .unwrap()
@@ -177,7 +225,9 @@ pub fn requests(
                                         };
                                         trace!("Forwarding response: {:?}", response);
 
-                                        tx.blocking_send(response).unwrap();
+                                        if let Err(err) = tx.blocking_send(Ok(response)) {
+                                            error!("Could not send Falcon response: {}", err);
+                                        }
                                         break;
                                     }
 
@@ -185,25 +235,12 @@ pub fn requests(
                                 },
                                 Err(msg) => {
                                     error!("Failed to send: {}", msg);
+                                    if let Err(err) = tx.blocking_send(Err(Error::Zmq(msg))) {
+                                        error!("Could not notify Proxy of Error: {}", err);
+                                    }
                                     break;
                                 }
                             };
-                        }
-                    }
-
-                    None => {
-                        if connected {
-                            if let Err(err) = socket
-                                .disconnect(format!("tcp://{}:{}", address, REQUEST_PORT).as_str())
-                            {
-                                error!(
-                                    "Could not disconnect from tcp://{}:{} --> {:?}",
-                                    address, REQUEST_PORT, err
-                                );
-                            } else {
-                                connected = false;
-                                debug!("Disconnected from tcp://{}:{}", address, REQUEST_PORT);
-                            }
                         }
                     }
                 }
@@ -212,12 +249,13 @@ pub fn requests(
             None => {
                 info!(r#"Failed to receive a message, quitting"#);
                 rx.close();
+                exit = ExitCondition::Quit;
                 break;
             }
         };
     }
 
-    info!(r#"Falcon requests thread exiting"#);
+    exit
 }
 
 /// Forward Event and Log messages from Falcon to the Proxy

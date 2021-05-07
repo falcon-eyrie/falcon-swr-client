@@ -19,6 +19,7 @@ use tokio::time::Duration;
 use tokio_stream::wrappers::{ReceiverStream, UnboundedReceiverStream};
 use uuid::Uuid;
 
+use crate::error::Result;
 use crate::falcon;
 use crate::model;
 
@@ -107,9 +108,8 @@ impl Proxy {
     /// ```
     pub async fn run(&self, receiver: mpsc::UnboundedReceiver<model::InputParcel>) {
         let (falcon_response_tx, proxy_response_rx) =
-            mpsc::channel::<falcon::FalconResponse>(CHANNEL_SIZE);
-        let (proxy_request_tx, falcon_request_rx) =
-            mpsc::channel::<falcon::FalconRequest>(CHANNEL_SIZE);
+            mpsc::channel::<Result<falcon::FalconResponse>>(CHANNEL_SIZE);
+        let (proxy_request_tx, falcon_request_rx) = mpsc::channel::<falcon::Request>(CHANNEL_SIZE);
         let (event_tx, event_rx) = mpsc::channel::<model::ProxyMessage>(CHANNEL_SIZE);
 
         let falcon_client_requests = self.falcon_client.clone();
@@ -132,7 +132,10 @@ impl Proxy {
             .for_each(|request| self.process(request, &proxy_request_tx));
 
         let fwd_responses = ReceiverStream::new(proxy_response_rx)
-            .map(|response| model::ProxyMessage::Response(response.data))
+            .map(|response| match response {
+                Ok(message) => model::ProxyMessage::Response(message.data),
+                Err(err) => model::ProxyMessage::Error(format!("{}", err)),
+            })
             .for_each(|parcel| async {
                 self.send(parcel).await;
             });
@@ -164,55 +167,111 @@ impl Proxy {
     async fn process(
         &self,
         request: model::InputParcel,
-        proxy_request_tx: &mpsc::Sender<falcon::FalconRequest>,
+        proxy_request_tx: &mpsc::Sender<falcon::Request>,
     ) {
         match request.input {
             model::ClientRequest::Ping => {
                 self.send_targeted(request.client_id, model::ProxyMessage::Pong)
                     .await
             }
-            model::ClientRequest::Control(ctrl) => self.process_control(&ctrl).await,
+            model::ClientRequest::Control(ctrl) => {
+                self.process_control(&ctrl, &proxy_request_tx).await
+            }
             model::ClientRequest::Falcon(req) => {
-                if let Err(err) = proxy_request_tx
-                    .send_timeout(
-                        falcon::FalconRequest {
-                            from: request.client_id,
-                            data: req,
-                        },
-                        Duration::from_millis(100),
-                    )
-                    .await
-                {
-                    error!("Error forwarding request to Falcon: #{:?}", err);
-                }
+                self.request(
+                    falcon::FalconRequest {
+                        from: request.client_id,
+                        data: req,
+                    },
+                    proxy_request_tx,
+                )
+                .await
             }
         }
     }
 
-    async fn process_control(&self, control: &model::ProxyControl) {
-        let result: Vec<String> = match control {
+    async fn process_control(
+        &self,
+        control: &model::ProxyControl,
+        proxy_request_tx: &mpsc::Sender<falcon::Request>,
+    ) {
+        let result = match control {
             model::ProxyControl::Connect(addr) => {
-                self.falcon_client.write().unwrap().connect(&addr);
-                vec![String::from("connected"), addr.to_string()]
+                self.connect(addr.to_string(), proxy_request_tx).await
             }
-            model::ProxyControl::Disconnect => {
-                self.falcon_client.write().unwrap().disconnect();
-                vec![String::from("disconnected")]
+            model::ProxyControl::Disconnect(addr) => {
+                self.disconnect(addr.to_string(), proxy_request_tx).await
             }
             model::ProxyControl::Terminate => {
                 self.falcon_client.write().unwrap().terminate();
-                vec![String::from("terminated")]
+                model::ProxyMessage::Ack(vec![String::from("terminated")])
             }
-            model::ProxyControl::Version => vec![
+            model::ProxyControl::Version => model::ProxyMessage::Ack(vec![
                 String::from("version"),
                 format!(
                     "{} ({})",
                     GIT_VERSION,
                     std::env!("CARGO_PKG_VERSION", "????")
                 ),
-            ],
+            ]),
         };
 
-        self.send(model::ProxyMessage::Ack(result)).await;
+        self.send(result).await;
+    }
+
+    async fn connect(
+        &self,
+        addr: String,
+        request_tx: &mpsc::Sender<falcon::Request>,
+    ) -> model::ProxyMessage {
+        self.falcon_client.write().unwrap().connect(&addr);
+        if let Err(err) = request_tx
+            .send_timeout(
+                falcon::Request::Connect(addr.clone()),
+                Duration::from_millis(100),
+            )
+            .await
+        {
+            let error = format!("Count not forward connect request from Proxy: {}", err);
+            error!("{}", error);
+            model::ProxyMessage::Error(error)
+        } else {
+            model::ProxyMessage::Ack(vec![String::from("connected"), addr])
+        }
+    }
+
+    async fn disconnect(
+        &self,
+        addr: String,
+        request_tx: &mpsc::Sender<falcon::Request>,
+    ) -> model::ProxyMessage {
+        self.falcon_client.write().unwrap().disconnect();
+        if let Err(err) = request_tx
+            .send_timeout(
+                falcon::Request::Disconnect(addr.clone()),
+                Duration::from_millis(100),
+            )
+            .await
+        {
+            let error = format!("Count not forward disconnect request from Proxy: {}", err);
+            error!("{}", error);
+            model::ProxyMessage::Error(error)
+        } else {
+            model::ProxyMessage::Ack(vec![String::from("disconnected"), addr])
+        }
+    }
+
+    async fn request(
+        &self,
+        req: falcon::FalconRequest,
+        request_tx: &mpsc::Sender<falcon::Request>,
+    ) {
+        if let Err(err) = request_tx
+            .send_timeout(falcon::Request::Falcon(req), Duration::from_millis(100))
+            .await
+        {
+            let error = format!("Count not forward request: {}", err);
+            error!("{}", error);
+        }
     }
 }

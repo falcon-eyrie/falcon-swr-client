@@ -43,7 +43,7 @@ export const isFalconEvents = (data: unknown): data is FalconEvents => {
     );
 };
 
-export type FalconMessageType = 'log' | 'events' | 'response' | 'pong' | 'ack' | 'status';
+export type FalconMessageType = 'log' | 'events' | 'response' | 'pong' | 'ack' | 'status' | 'error';
 
 export type FalconMessage = {
     category: FalconMessageType;
@@ -208,7 +208,7 @@ const isFalconMessage = (data: unknown): data is { category: FalconMessageType; 
 
 const messageDecoder = (data: unknown): FalconMessage | string => {
     if (isFalconMessage(data)) {
-        if (['log', 'events', 'response', 'ack', 'pong'].includes(data.category)) {
+        if (['log', 'events', 'response', 'ack', 'pong', 'error'].includes(data.category)) {
             return data;
         } else {
             return `Cannot decode message: no category ${data.category}`;

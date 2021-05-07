@@ -40,6 +40,7 @@ const messages: Client.MessageHandler = (message: Client.FalconMessage): void =>
         case 'response' /* Falls through */:
         case 'ack' /* Falls through */:
         case 'status' /* Falls through */:
+        case 'error' /* Falls through */:
             app.ports.receiveMessage.send(message);
             break;
 

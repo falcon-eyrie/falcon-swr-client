@@ -25,6 +25,7 @@
             "gampleman/elm-visualization": "2.2.0",
             "mdgriffith/elm-ui": "1.1.8",
             "mpizenberg/elm-pointer-events": "4.0.2",
+            "perzanko/elm-loading": "2.0.4",
             "phollyer/elm-ui-colors": "3.0.1",
             "pzp1997/assoc-list": "1.0.0"
         },
@@ -49,6 +50,7 @@
             "ianmackenzie/elm-units-prefixed": "2.7.0",
             "justinmimbs/date": "3.2.1",
             "justinmimbs/time-extra": "1.1.0",
+            "rtfeldman/elm-css": "16.1.1",
             "rtfeldman/elm-hex": "1.0.0",
             "ryannhg/date-format": "2.3.0"
         }
