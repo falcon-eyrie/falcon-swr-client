@@ -14,8 +14,7 @@ pipelines:
             - npm ci
             - npm test
             - npm run lint
-          artifacts:
-            - dist/**
+
       - step:
           name: 'Test Bridge'
           script:
@@ -38,20 +37,11 @@ pipelines:
       - step:
           name: 'Build Client'
           script:
-            - cd client/
-            - npm ci
-            - npm run build
+            - sudo apt install -y make libzmq3-dev
+            - make
           artifacts:
-            - dist/**
-
-      - step:
-          name: 'Build Bridge for GNU/Linux'
-          script:
-            - sudo apt install -y libzmq3-dev
-            - cd falcon-bridge/
-            - cargo build --release
-          artifacts:
-            - target/release/falcon-bridge
+            - falcon-swr-client
+            - bridge-docs.tgz
 
       - step:
           name: 'Build Bridge for Windows'
