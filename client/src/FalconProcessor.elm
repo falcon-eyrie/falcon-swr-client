@@ -1,7 +1,7 @@
 module FalconProcessor exposing
     ( FalconProcessor, FalconPort, FalconConnector
     , parseConnector, saveConnector
-    , State, StatePermission(..), StateType(..), parseProcessor, saveState, updateState
+    , State, StatePermission(..), ValueType(..), encodeValueType, parseProcessor, saveState, updateState
     )
 
 {-| Represent vertices and edges in a Falcon processing graph.
@@ -47,7 +47,6 @@ import Parser
         , symbol
         )
 import Set
-import Yaml.Decode exposing (Value)
 import Yaml.Encode as Encode
 
 
@@ -57,7 +56,7 @@ type alias FalconProcessor =
     { name : String -- unique name of a processor
     , class : String -- class name of a processor
     , ports : List FalconPort -- edges connect to these
-    , options : Dict String Value -- options attached to each processor
+    , options : Dict String ValueType -- options attached to each processor
     , state : Dict String State -- state attached to each processor
     }
 
@@ -78,9 +77,10 @@ type alias FalconConnector =
     }
 
 
-type StateType
+type ValueType
     = Boolean Bool
     | Number Float
+    | Str String
 
 
 type StatePermission
@@ -90,7 +90,7 @@ type StatePermission
 
 
 type alias State =
-    { value : StateType
+    { value : ValueType
     , permission : StatePermission
     }
 
@@ -375,21 +375,6 @@ rangeHelp chunks =
 encodeStateChange : FalconProcessor -> String -> Encode.Encoder
 encodeStateChange processor stateName =
     let
-        encodeValue : StateType -> Encode.Encoder
-        encodeValue value =
-            case value of
-                Boolean b ->
-                    Encode.int
-                        (if b then
-                            1
-
-                         else
-                            0
-                        )
-
-                Number n ->
-                    Encode.float n
-
         state : Maybe State
         state =
             Dict.get stateName processor.state
@@ -400,7 +385,7 @@ encodeStateChange processor stateName =
                 [ ( stateName
                   , case state of
                         Just s ->
-                            encodeValue s.value
+                            encodeValueType s.value
 
                         Nothing ->
                             Encode.null
@@ -409,3 +394,22 @@ encodeStateChange processor stateName =
     in
     Encode.record
         [ ( processor.name, encodeState ) ]
+
+
+encodeValueType : ValueType -> Encode.Encoder
+encodeValueType value =
+    case value of
+        Boolean b ->
+            Encode.int
+                (if b then
+                    1
+
+                 else
+                    0
+                )
+
+        Number n ->
+            Encode.float n
+
+        Str s ->
+            Encode.string s

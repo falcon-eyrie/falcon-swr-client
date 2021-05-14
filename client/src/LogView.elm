@@ -1,4 +1,4 @@
-module LogView exposing (Log, LogMessage, Msg(..), decode, init, update, view)
+module LogView exposing (Log, LogLevel(..), LogMessage, Msg(..), decode, init, update, view)
 
 {-| Display a table of log messages from Falcon
 -}

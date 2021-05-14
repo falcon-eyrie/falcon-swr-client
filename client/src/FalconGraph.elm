@@ -3,6 +3,7 @@ module FalconGraph exposing
     , loadGraph, saveGraph
     , update, status
     , drawGraph, reset, resize
+    , parseGraphState
     )
 
 {-| This module deals with building, displaying, and modifying a Falcon graph from its YAML definition and back.
@@ -32,7 +33,7 @@ module FalconGraph exposing
 -}
 
 import Basics.Extra exposing (uncurry)
-import Color
+import Color exposing (Color)
 import Dict
 import FalconControl as FC
 import FalconProcessor
@@ -41,7 +42,8 @@ import FalconProcessor
         , FalconProcessor
         , State
         , StatePermission(..)
-        , StateType(..)
+        , ValueType(..)
+        , encodeValueType
         , parseConnector
         , parseProcessor
         , saveConnector
@@ -62,12 +64,14 @@ import Monocle.Lens as Lens exposing (Lens)
 import Path.LowLevel as SvgPath
 import TypedSvg
     exposing
-        ( defs
+        ( circle
+        , defs
         , g
         , line
         , marker
         , path
         , pattern
+        , polyline
         , rect
         , svg
         , text_
@@ -96,6 +100,7 @@ import TypedSvg.Attributes.InPx
         , y2
         )
 import TypedSvg.Core exposing (Svg, foreignObject)
+import TypedSvg.Events as E
 import TypedSvg.Types
     exposing
         ( CoordinateSystem(..)
@@ -107,6 +112,11 @@ import Yaml.Decode as Yaml exposing (Error(..))
 import Yaml.Encode as Encode
 
 
+type NodeUi
+    = Options
+    | States
+
+
 {-| Used by the graph library to represent a node in the graph
 -}
 type alias Entity =
@@ -116,6 +126,7 @@ type alias Entity =
             { processor : FalconProcessor
             , width : Float
             , height : Float
+            , ui : Maybe NodeUi
             }
         }
 
@@ -125,6 +136,10 @@ and edges, pair of `FalconConnector`.
 -}
 type alias GraphImpl =
     Graph Entity ( FalconConnector, FalconConnector )
+
+
+type alias FalconNodeContext =
+    NodeContext Entity ( FalconConnector, FalconConnector )
 
 
 {-| What a mouse cursor could be touching: either a node or the canvas.
@@ -164,6 +179,8 @@ type GraphMsg
     | ZoomIn
     | ZoomOut
     | StateChange Int String State
+    | ToggleShowOptions Int
+    | ToggleShowStates Int
 
 
 {-| Graph status values defined by Falcon
@@ -189,6 +206,14 @@ type alias FalconInfo =
     }
 
 
+type alias UiLocation =
+    { x : Float
+    , y : Float
+    , width : Float
+    , height : Float
+    }
+
+
 {-| Default display width for a node
 -}
 nodeWidth : Float
@@ -200,7 +225,7 @@ nodeWidth =
 -}
 nodeHeight : Float
 nodeHeight =
-    40
+    55
 
 
 {-| Parse a YAML graph definition into a `FalconGraph` structure
@@ -475,8 +500,14 @@ update msg graph =
             , cmdUpdateState updatedGraph nodeId stateName
             )
 
+        ToggleShowOptions nodeId ->
+            ( { graph | graph = Graph.update nodeId (Maybe.map (toggleShowUi Options)) graph.graph }, Cmd.none )
 
-{-| Parse a string into a `GraphStatus`
+        ToggleShowStates nodeId ->
+            ( { graph | graph = Graph.update nodeId (Maybe.map (toggleShowUi States)) graph.graph }, Cmd.none )
+
+
+{-| Parse a string into a `FalconInfo`
 -}
 status : String -> Result String FalconInfo
 status info =
@@ -509,7 +540,7 @@ cmdUpdateState graph nodeId stateName =
             Cmd.none
 
 
-nodeLens : Lens (NodeContext Entity ( FalconConnector, FalconConnector )) (Node Entity)
+nodeLens : Lens FalconNodeContext (Node Entity)
 nodeLens =
     let
         get a =
@@ -552,12 +583,48 @@ processorLens =
     Lens get set
 
 
+uiLens : Lens Entity (Maybe NodeUi)
+uiLens =
+    let
+        get entity =
+            entity.value.ui
+
+        set new entity =
+            let
+                val =
+                    entity.value
+
+                newVal =
+                    { val | ui = new }
+            in
+            { entity | value = newVal }
+    in
+    Lens get set
+
+
+heightLens : Lens Entity Float
+heightLens =
+    let
+        get entity =
+            entity.value.height
+
+        set new entity =
+            let
+                val =
+                    entity.value
+
+                newVal =
+                    { val | height = new }
+            in
+            { entity | value = newVal }
+    in
+    Lens get set
+
+
 moveNode : Int -> Vec2 -> GraphImpl -> GraphImpl
 moveNode nodeId position graph =
     let
-        mover :
-            NodeContext Entity ( FalconConnector, FalconConnector )
-            -> NodeContext Entity ( FalconConnector, FalconConnector )
+        mover : FalconNodeContext -> FalconNodeContext
         mover ctx =
             Lens.modify
                 (Lens.compose nodeLens labelLens)
@@ -570,9 +637,7 @@ moveNode nodeId position graph =
 changeState : Int -> String -> State -> GraphImpl -> GraphImpl
 changeState nodeId name state graph =
     let
-        changer :
-            NodeContext Entity ( FalconConnector, FalconConnector )
-            -> NodeContext Entity ( FalconConnector, FalconConnector )
+        changer : FalconNodeContext -> FalconNodeContext
         changer ctx =
             Lens.modify
                 (Lens.compose nodeLens (Lens.compose labelLens processorLens))
@@ -580,6 +645,20 @@ changeState nodeId name state graph =
                 ctx
     in
     Graph.update nodeId (Maybe.map changer) graph
+
+
+toggleShowUi : NodeUi -> FalconNodeContext -> FalconNodeContext
+toggleShowUi ui ctx =
+    Lens.modify
+        (Lens.compose nodeLens (Lens.compose labelLens uiLens))
+        (\mui ->
+            if mui == Just ui then
+                Nothing
+
+            else
+                Just ui
+        )
+        ctx
 
 
 makeGraph : List FalconProcessor -> List ( FalconConnector, FalconConnector ) -> GraphImpl
@@ -624,15 +703,6 @@ makeGraph processors connectors =
             , Force.manyBodyStrength -240 <| List.range 0 (List.length processors)
             , Force.center 250 400 -- TODO: These should be dynamic on the window size
             ]
-
-        displayHeight : StateType -> Float
-        displayHeight s =
-            case s of
-                Boolean _ ->
-                    17
-
-                Number _ ->
-                    28
     in
     Graph.fromNodesAndEdges
         (processors
@@ -640,13 +710,8 @@ makeGraph processors connectors =
                 (\processor ->
                     { processor = processor
                     , width = nodeWidth
-                    , height =
-                        nodeHeight
-                            + (List.map
-                                (displayHeight << .value)
-                                (Dict.values processor.state)
-                                |> List.sum
-                              )
+                    , height = nodeHeight
+                    , ui = Nothing
                     }
                 )
             |> List.indexedMap Force.entity
@@ -661,10 +726,13 @@ decodeFalconGraph =
     Yaml.map4 (\procs conns opts _ -> makeGraph (attachOptions procs opts) conns)
         (Yaml.at [ "graph", "processors" ] decodeProcessors)
         (Yaml.at [ "graph", "connections" ] decodeConnections)
-        (Yaml.maybe (Yaml.field "options" decodeOptions)
+        (Yaml.maybe (Yaml.field "options" (Yaml.dict decodeOptions))
             |> Yaml.andThen
-                (\opt ->
-                    Yaml.succeed <| Maybe.withDefault Dict.empty opt
+                (Debug.log
+                    "options"
+                    (\opt ->
+                        Yaml.succeed <| Maybe.withDefault Dict.empty opt
+                    )
                 )
         )
         (Yaml.at [ "falcon", "version" ]
@@ -716,7 +784,7 @@ decodeConnections =
 decodeProcessors : Yaml.Decoder (List FalconProcessor)
 decodeProcessors =
     let
-        createProcessor : ( String, ( String, Maybe (Dict.Dict String Yaml.Value), Maybe (Dict.Dict String State) ) ) -> List FalconProcessor
+        createProcessor : ( String, ( String, Maybe (Dict.Dict String ValueType), Maybe (Dict.Dict String State) ) ) -> List FalconProcessor
         createProcessor ( name, ( class, options, state ) ) =
             String.trim name
                 |> parseProcessor
@@ -732,7 +800,7 @@ decodeProcessors =
     Yaml.dict
         (Yaml.map3 (\cls opt state -> ( cls, opt, state ))
             (Yaml.field "class" Yaml.string)
-            (Yaml.maybe (Yaml.field "options" (Yaml.dict Yaml.value)))
+            (Yaml.maybe (Yaml.field "options" decodeOptions))
             (Yaml.maybe (Yaml.field "states" decodeState))
         )
         |> Yaml.andThen
@@ -743,9 +811,16 @@ decodeProcessors =
             )
 
 
-decodeOptions : Yaml.Decoder (Dict.Dict String (Dict.Dict String Yaml.Value))
+decodeOptions : Yaml.Decoder (Dict.Dict String ValueType)
 decodeOptions =
-    Yaml.maybe (Yaml.dict <| Yaml.field "options" (Yaml.dict Yaml.value))
+    Yaml.maybe
+        (Yaml.dict <|
+            Yaml.oneOf
+                [ Yaml.float |> Yaml.map Number
+                , Yaml.bool |> Yaml.map Boolean
+                , Yaml.string |> Yaml.map Str
+                ]
+        )
         |> Yaml.andThen (\a -> Yaml.succeed (Maybe.withDefault Dict.empty a))
 
 
@@ -778,7 +853,7 @@ decodeState =
         )
 
 
-attachOptions : List FalconProcessor -> Dict.Dict String (Dict.Dict String Yaml.Value) -> List FalconProcessor
+attachOptions : List FalconProcessor -> Dict.Dict String (Dict.Dict String ValueType) -> List FalconProcessor
 attachOptions procs opts =
     let
         attachOptionsImpl : FalconProcessor -> FalconProcessor
@@ -852,13 +927,13 @@ encodeConnections =
     Encode.list encodeConnection
 
 
-encodeOptions : Dict.Dict String (Dict.Dict String Yaml.Value) -> Encode.Encoder
+encodeOptions : Dict.Dict String (Dict.Dict String ValueType) -> Encode.Encoder
 encodeOptions opts =
     let
-        encodeOptionDict : Dict.Dict String Yaml.Value -> Encode.Encoder
+        encodeOptionDict : Dict.Dict String ValueType -> Encode.Encoder
         encodeOptionDict options =
             Encode.record
-                [ ( "options", Encode.dict identity Encode.value options )
+                [ ( "options", Encode.dict identity encodeValueType options )
                 ]
     in
     Dict.filter (\_ v -> Dict.size v > 0) opts
@@ -868,7 +943,7 @@ encodeOptions opts =
 drawLinkElement : GraphImpl -> Edge ( FalconConnector, FalconConnector ) -> Svg msg
 drawLinkElement graph edge =
     let
-        coordinate : Entity -> Vec2
+        coordinate : { a | x : Float, y : Float } -> Vec2
         coordinate e =
             vec2 e.x e.y
 
@@ -877,23 +952,24 @@ drawLinkElement graph edge =
             Graph.get edge.from graph
                 |> Maybe.map (coordinate << .label << .node)
                 |> Maybe.withDefault (vec2 0.0 0.0)
+                |> Crd.add (vec2 0.0 (nodeHeight / 2))
 
         target : Vec2
         target =
             let
-                tgtNode : Maybe Entity
+                tgtNode : UiLocation
                 tgtNode =
                     Graph.get edge.to graph
-                        |> Maybe.map (.label << .node)
+                        |> Maybe.map ((\e -> UiLocation e.x e.y e.value.width e.value.height) << .label << .node)
+                        |> Maybe.withDefault (UiLocation 0 0 0 0)
 
                 target_ =
-                    Maybe.map coordinate tgtNode
-                        |> Maybe.withDefault (vec2 0.0 0.0)
+                    coordinate tgtNode
+                        |> Crd.add (vec2 0.0 (tgtNode.height / 2))
 
                 nodeDimensions : ( Float, Float )
                 nodeDimensions =
-                    Maybe.map (\node -> ( node.value.height / 2, node.value.width / 2 )) tgtNode
-                        |> Maybe.withDefault ( 0, 0 )
+                    ( tgtNode.height / 2, tgtNode.width / 2 )
 
                 diff : Vec2
                 diff =
@@ -982,7 +1058,7 @@ drawNodeElement node =
     let
         top : Float
         top =
-            node.label.y - (node.label.value.height / 2)
+            node.label.y
 
         left : Float
         left =
@@ -996,26 +1072,69 @@ drawNodeElement node =
         nodeName =
             node.label.value.processor.name
 
-        showState : ( String, State ) -> Html GraphMsg
-        showState ( name, state ) =
-            case state.value of
+        displayHeight : ValueType -> Float
+        displayHeight s =
+            case s of
+                Boolean _ ->
+                    25
+
+                Number _ ->
+                    50
+
+                Str _ ->
+                    50
+
+        height : Float
+        height =
+            case node.label.value.ui of
+                Just States ->
+                    nodeHeight
+                        + (List.map
+                            (displayHeight << .value)
+                            (Dict.values node.label.value.processor.state)
+                            |> List.sum
+                          )
+                        + 5
+
+                Just Options ->
+                    nodeHeight
+                        + (List.map
+                            displayHeight
+                            (Dict.values node.label.value.processor.options)
+                            |> List.sum
+                          )
+                        + 5
+
+                Nothing ->
+                    nodeHeight
+
+        uiloc : UiLocation
+        uiloc =
+            { x = left + 2
+            , y = top + 55
+            , width = width - 4
+            , height = height - 36
+            }
+
+        viewOption : ( String, ValueType ) -> Html GraphMsg
+        viewOption ( name, value ) =
+            case value of
                 Boolean b ->
                     Html.div
-                        [ Html.Attributes.style "margin-top" "-5px"
-                        , Html.Attributes.style "width" (String.fromFloat width ++ "px")
+                        [ Html.Attributes.style "width" (String.fromFloat width ++ "px")
                         ]
                         [ Html.input
                             [ Html.Attributes.type_ "checkbox"
                             , Html.Attributes.checked b
                             , Html.Attributes.id (nodeName ++ name)
-                            , Html.Attributes.style "height" "8px"
-                            , Html.Attributes.disabled (state.permission /= Write)
-                            , onCheck (handleChecked node.id name state)
+
+                            --, onCheck (handleChecked node.id name state)
                             ]
                             []
                         , Html.label
                             [ Html.Attributes.for (nodeName ++ name)
                             , Html.Attributes.style "font-size" "10px"
+                            , Html.Attributes.title name
                             ]
                             [ Html.text name ]
                         ]
@@ -1029,15 +1148,120 @@ drawNodeElement node =
                             [ Html.Attributes.for (nodeName ++ name)
                             , Html.Attributes.style "font-size" "10px"
                             , Html.Attributes.style "display" "block"
+                            , Html.Attributes.title name
                             ]
                             [ Html.text name ]
                         , Html.input
                             [ Html.Attributes.type_ "number"
                             , Html.Attributes.id (nodeName ++ name)
-                            , Html.Attributes.style "height" "12px"
-                            , Html.Attributes.style "width" "90%"
+
+                            --, Html.Attributes.style "height" "12px"
+                            , Html.Attributes.style "height" "32px"
+                            , Html.Attributes.style "width" (String.fromFloat (width - 20) ++ "px")
                             , Html.Attributes.style "display" "block"
                             , Html.Attributes.value (String.fromFloat n)
+
+                            --, on "change" (handleChange node.id name state)
+                            ]
+                            []
+                        ]
+
+                Str s ->
+                    Html.div
+                        []
+                        [ Html.label
+                            [ Html.Attributes.for (nodeName ++ name)
+                            , Html.Attributes.style "font-size" "10px"
+                            , Html.Attributes.style "display" "block"
+                            , Html.Attributes.title name
+                            ]
+                            [ Html.text name ]
+                        , Html.input
+                            [ Html.Attributes.id (nodeName ++ name)
+                            , Html.Attributes.style "height" "32px"
+                            , Html.Attributes.style "width" (String.fromFloat (width - 20) ++ "px")
+                            , Html.Attributes.style "display" "block"
+                            , Html.Attributes.value s
+
+                            --, on "change" (handleChange node.id name state)
+                            ]
+                            []
+                        ]
+
+        viewState : ( String, State ) -> Html GraphMsg
+        viewState ( name, state ) =
+            case state.value of
+                Boolean b ->
+                    Html.div
+                        [ Html.Attributes.style "width" (String.fromFloat (width - 2) ++ "px")
+                        ]
+                        [ Html.input
+                            [ Html.Attributes.type_ "checkbox"
+                            , Html.Attributes.checked b
+                            , Html.Attributes.id (nodeName ++ name)
+
+                            --, Html.Attributes.style "height" "8px"
+                            , Html.Attributes.disabled (state.permission /= Write)
+                            , onCheck (handleChecked node.id name state)
+                            ]
+                            []
+                        , Html.label
+                            [ Html.Attributes.for (nodeName ++ name)
+                            , Html.Attributes.style "font-size" "10px"
+                            , Html.Attributes.title name
+                            ]
+                            [ Html.text name ]
+                        ]
+
+                Number n ->
+                    Html.div
+                        [ Html.Attributes.style "width"
+                            (String.fromFloat (width - 2) ++ "px")
+                        ]
+                        [ Html.label
+                            [ Html.Attributes.for (nodeName ++ name)
+                            , Html.Attributes.style "font-size" "10px"
+                            , Html.Attributes.style "display" "block"
+                            , Html.Attributes.title name
+                            ]
+                            [ Html.text name ]
+                        , Html.input
+                            [ Html.Attributes.type_ "number"
+                            , Html.Attributes.id (nodeName ++ name)
+
+                            --, Html.Attributes.style "height" "12px"
+                            --, Html.Attributes.style "width" "90%"
+                            , Html.Attributes.style "height" "32px"
+                            , Html.Attributes.style "width" (String.fromFloat (width - 20) ++ "px")
+                            , Html.Attributes.style "display" "block"
+                            , Html.Attributes.value (String.fromFloat n)
+                            , Html.Attributes.disabled (state.permission /= Write)
+                            , on "change" (handleChange node.id name state)
+                            ]
+                            []
+                        ]
+
+                Str s ->
+                    Html.div
+                        [ Html.Attributes.style "width"
+                            (String.fromFloat (width - 2) ++ "px")
+                        ]
+                        [ Html.label
+                            [ Html.Attributes.for (nodeName ++ name)
+                            , Html.Attributes.style "font-size" "10px"
+                            , Html.Attributes.style "display" "block"
+                            ]
+                            [ Html.text name ]
+                        , Html.input
+                            [ Html.Attributes.id (nodeName ++ name)
+
+                            --, Html.Attributes.style "height" "12px"
+                            , Html.Attributes.style "height" "32px"
+
+                            --, Html.Attributes.style "width" "90%"
+                            , Html.Attributes.style "width" (String.fromFloat (width - 20) ++ "px")
+                            , Html.Attributes.style "display" "block"
+                            , Html.Attributes.value s
                             , Html.Attributes.disabled (state.permission /= Write)
                             , on "change" (handleChange node.id name state)
                             ]
@@ -1048,7 +1272,7 @@ drawNodeElement node =
         ([ rect
             -- Main node body
             [ TypedSvg.Attributes.InPx.width width
-            , TypedSvg.Attributes.InPx.height (node.label.value.height + 5)
+            , TypedSvg.Attributes.InPx.height height
             , TypedSvg.Attributes.InPx.rx 3
             , TypedSvg.Attributes.InPx.x left
             , TypedSvg.Attributes.InPx.y top
@@ -1057,8 +1281,7 @@ drawNodeElement node =
             , stroke <| Paint <| Color.black
             , strokeWidth 1
             ]
-            [ title [] [ Html.text nodeName ]
-            ]
+            []
          , rect
             -- Mouse click area
             [ TypedSvg.Attributes.InPx.width (width - 20)
@@ -1101,28 +1324,150 @@ drawNodeElement node =
             , TypedSvg.Attributes.pointerEvents "none"
             ]
             [ TypedSvg.Core.text node.label.value.processor.class ]
-         ]
-            -- Options
-            ++ (if Dict.size node.label.value.processor.state > 0 then
-                    [ foreignObject
-                        [ TypedSvg.Attributes.InPx.width (width - 4)
-                        , TypedSvg.Attributes.InPx.height (node.label.value.height - 36)
-                        , TypedSvg.Attributes.InPx.x (left + 2)
-                        , TypedSvg.Attributes.InPx.y (top + 36)
-                        , Html.Attributes.style "display" "flex"
-                        , Html.Attributes.style "flex-direction" "column"
-                        , Html.Attributes.style "padding-top" "5px"
-                        ]
-                        (List.map
-                            showState
-                            (Dict.toList node.label.value.processor.state)
-                        )
-                    ]
+         , line
+            [ x1 (left + 3)
+            , y1 (top + 54.5)
+            , x2 (left + 27)
+            , y2 (top + 54.5)
+            , stroke <| Paint Color.black
+            ]
+            []
+         , line
+            [ x1 (left + 92.5)
+            , y1 (top + 54.5)
+            , x2 (left + width - 6)
+            , y2 (top + 54.5)
+            , stroke <| Paint Color.black
+            ]
+            []
+         , svgTab
+            (UiLocation (left + 27) (top + 41) 32 14)
+            (UiLocation (left + 29.5) (top + 50) 0 0)
+            "Options"
+            (case node.label.value.ui of
+                Nothing ->
+                    ( Color.black, Color.white )
 
-                else
-                    []
+                Just States ->
+                    ( Color.black, Color.white )
+
+                Just Options ->
+                    ( Color.rgba 0.0 0.0 0.0 0.0, Color.black )
+            )
+            (ToggleShowOptions node.id)
+         , svgTab
+            (UiLocation (left + 60.5) (top + 41) 32 14)
+            (UiLocation (left + 65) (top + 50) 0 0)
+            "States"
+            (case node.label.value.ui of
+                Nothing ->
+                    ( Color.black, Color.white )
+
+                Just Options ->
+                    ( Color.black, Color.white )
+
+                Just States ->
+                    ( Color.rgba 0.0 0.0 0.0 0.0, Color.black )
+            )
+            (ToggleShowStates node.id)
+         ]
+            ++ (Maybe.andThen
+                    (\ui ->
+                        case ui of
+                            Options ->
+                                showOptionsUi uiloc viewOption (Dict.toList node.label.value.processor.options)
+
+                            States ->
+                                showStatesUi uiloc viewState (Dict.toList node.label.value.processor.state)
+                    )
+                    node.label.value.ui
+                    |> List.singleton
+                    |> List.filterMap identity
                )
         )
+
+
+svgTab : UiLocation -> UiLocation -> String -> ( Color, Color ) -> GraphMsg -> Svg GraphMsg
+svgTab tabpos namepos name ( tabcolor, namecolor ) msg =
+    g
+        []
+        [ rect
+            [ TypedSvg.Attributes.InPx.x tabpos.x
+            , TypedSvg.Attributes.InPx.y tabpos.y
+            , TypedSvg.Attributes.InPx.width tabpos.width
+            , TypedSvg.Attributes.InPx.height tabpos.height
+            , TypedSvg.Attributes.fill <| Paint tabcolor
+            , E.onClick msg
+            ]
+            []
+        , polyline
+            [ TypedSvg.Attributes.fill PaintNone
+            , stroke <| Paint Color.black
+            , TypedSvg.Attributes.points
+                [ ( tabpos.x, tabpos.y + tabpos.height )
+                , ( tabpos.x, tabpos.y )
+                , ( tabpos.x + tabpos.width, tabpos.y )
+                , ( tabpos.x + tabpos.width, tabpos.y + tabpos.height )
+                ]
+            ]
+            []
+        , text_
+            [ TypedSvg.Attributes.InPx.x namepos.x
+            , TypedSvg.Attributes.InPx.y namepos.y
+            , fontSize (Px 8)
+            , TypedSvg.Attributes.fill <| Paint namecolor
+            , TypedSvg.Attributes.pointerEvents "none"
+            ]
+            [ TypedSvg.Core.text name ]
+        ]
+
+
+showOptionsUi :
+    UiLocation
+    -> (( String, ValueType ) -> Html GraphMsg)
+    -> List ( String, ValueType )
+    -> Maybe (Svg GraphMsg)
+showOptionsUi { x, y, width, height } viewOption options =
+    if List.length options > 0 then
+        Just
+            (foreignObject
+                [ TypedSvg.Attributes.InPx.width width
+                , TypedSvg.Attributes.InPx.height height
+                , TypedSvg.Attributes.InPx.x x
+                , TypedSvg.Attributes.InPx.y y
+                , Html.Attributes.style "display" "flex"
+                , Html.Attributes.style "flex-direction" "column"
+                , Html.Attributes.style "padding-top" "5px"
+                ]
+                (List.map viewOption options)
+            )
+
+    else
+        Nothing
+
+
+showStatesUi :
+    UiLocation
+    -> (( String, State ) -> Html GraphMsg)
+    -> List ( String, State )
+    -> Maybe (Svg GraphMsg)
+showStatesUi { x, y, width, height } viewState states =
+    if List.length states > 0 then
+        Just
+            (foreignObject
+                [ TypedSvg.Attributes.InPx.width width
+                , TypedSvg.Attributes.InPx.height height
+                , TypedSvg.Attributes.InPx.x x
+                , TypedSvg.Attributes.InPx.y y
+                , Html.Attributes.style "display" "flex"
+                , Html.Attributes.style "flex-direction" "column"
+                , Html.Attributes.style "padding-top" "5px"
+                ]
+                (List.map viewState states)
+            )
+
+    else
+        Nothing
 
 
 coordinateMove : Float -> Vec2 -> Vec2 -> Vec2 -> Vec2
@@ -1141,7 +1486,7 @@ mouseToCanvas scale offset mouse =
 mouseOffset : FalconGraph -> ViewElement -> ViewElement
 mouseOffset graph ve =
     let
-        offsetNode : Vec2 -> NodeContext Entity ( FalconConnector, FalconConnector ) -> Vec2
+        offsetNode : Vec2 -> FalconNodeContext -> Vec2
         offsetNode mouse ctx =
             Crd.sub
                 (mouseToCanvas
@@ -1169,31 +1514,13 @@ decodeInfo : Yaml.Decoder FalconInfo
 decodeInfo =
     let
         decodeGraphState : String -> Yaml.Decoder GraphStatus
-        decodeGraphState state =
-            case state of
-                "NOGRAPH" ->
-                    Yaml.succeed NOGRAPH
+        decodeGraphState strState =
+            case parseGraphState strState of
+                Ok state ->
+                    Yaml.succeed state
 
-                "CONSTRUCTING" ->
-                    Yaml.succeed CONSTRUCTING
-
-                "PREPARING" ->
-                    Yaml.succeed PREPARING
-
-                "READY" ->
-                    Yaml.succeed READY
-
-                "STARTING" ->
-                    Yaml.succeed STARTING
-
-                "PROCESSING" ->
-                    Yaml.succeed PROCESSING
-
-                "STOPPING" ->
-                    Yaml.succeed STOPPING
-
-                _ ->
-                    Yaml.fail ("Unknown graph state: " ++ state)
+                Err err ->
+                    Yaml.fail err
     in
     Yaml.map5 FalconInfo
         (Yaml.field "Falcon version" Yaml.string)
@@ -1201,3 +1528,31 @@ decodeInfo =
         (Yaml.field "resource_root" Yaml.string)
         (Yaml.field "graph_state" Yaml.string |> Yaml.andThen decodeGraphState)
         (Yaml.field "default_test_flag" Yaml.bool)
+
+
+parseGraphState : String -> Result String GraphStatus
+parseGraphState state =
+    case state of
+        "NOGRAPH" ->
+            Ok NOGRAPH
+
+        "CONSTRUCTING" ->
+            Ok CONSTRUCTING
+
+        "PREPARING" ->
+            Ok PREPARING
+
+        "READY" ->
+            Ok READY
+
+        "STARTING" ->
+            Ok STARTING
+
+        "PROCESSING" ->
+            Ok PROCESSING
+
+        "STOPPING" ->
+            Ok STOPPING
+
+        _ ->
+            Err ("Unknown graph state: " ++ state)

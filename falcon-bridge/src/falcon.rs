@@ -177,6 +177,9 @@ fn run_requests(
     if let Err(err) = socket.set_linger(0) {
         error!("Could not change zmq socket linger value: {}", err);
     }
+    if let Err(err) = socket.set_sndtimeo(500) {
+        error!("Could not change zmq socket send timeout: {}", err);
+    }
 
     while client.read().unwrap().running {
         match rx.blocking_recv() {

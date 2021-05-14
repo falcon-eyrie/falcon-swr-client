@@ -30,7 +30,7 @@
 - [x] Refresh view on plot deletes all data. This should be another button.
 - [x] Real-time scroll on the plot breaks when user pans plot.
 - [x] MINOR: Make the resources list prettier (keep only graph:// is fine)
-- [-] Developer documentation
+- [x] Developer documentation
   - [x] How to build with and without docker
   - [x] Module programmers documentation
   - [x] architecture.md
@@ -38,7 +38,8 @@
 
 ## Beta 1 (6-May)
 - [ ] Modify static options before building the graph (rebuild when user clicks START)
-- [ ] Graph nodes should have a "collapse" button that displays only node name/type and expands
+- [x] Track graph state
+- [x] Graph nodes should have a "collapse" button that displays only node name/type and expands
       to a scrollable list of all options.
 - [ ] Design the streaming data format to be more flexible and adapt client.
   - (time since exp start, signal, thresh)
@@ -48,6 +49,8 @@
 - [ ] Tests
 - [x] Display Falcon server version and client version
 - [ ] Show hints for key combinations to interact with the plot
+- [x] Better falcon connection failure feedback
+- [x] Fix hang in bridge when we cannot send a message to a zmq socket
 
 ## Beta 2 (1-Jun)
 - [ ] Add in interactive markers for (filterd | dropped | stimulation) events that can be clicked and zoomed. Maybe in a

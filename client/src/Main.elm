@@ -75,6 +75,7 @@ type alias Model =
     , falcon : Connection
     , bridge : Connection
     , graph : Maybe FG.FalconGraph
+    , graphstatus : Maybe GraphStatus -- Falcon state machine status
     , log : LogView.Log
     , resources : List String
     , viewportSize : { width : Int, height : Int }
@@ -115,6 +116,7 @@ init viewport =
               , falcon = NotConnected ""
               , bridge = NotConnected ""
               , graph = Nothing
+              , graphstatus = Nothing
               , log = LogView.init Time.utc
               , resources = []
               , viewportSize = { width = viewport.width, height = viewport.height }
@@ -315,6 +317,19 @@ connecting c =
             c
 
 
+connect : Connection -> Connection
+connect c =
+    case c of
+        NotConnected address ->
+            Connected { address = address, version = "" }
+
+        Connecting address ->
+            Connected { address = address, version = "" }
+
+        _ ->
+            c
+
+
 connectionAddress : Connection -> String
 connectionAddress c =
     case c of
@@ -345,7 +360,21 @@ nativeReceive : Model -> Json.Value -> ( Model, Cmd Msg )
 nativeReceive model data =
     case Json.decodeValue decodeMessage data of
         Ok (Log log) ->
-            ( { model | log = LogView.update (NewLogMessage log) model.log }, Cmd.none )
+            let
+                newState =
+                    if log.level == LogView.STATE then
+                        FG.parseGraphState log.message
+                            |> Result.toMaybe
+
+                    else
+                        model.graphstatus
+            in
+            ( { model
+                | log = LogView.update (NewLogMessage log) model.log
+                , graphstatus = newState
+              }
+            , Cmd.none
+            )
 
         Ok (Response response) ->
             fromResponse model response
@@ -386,15 +415,23 @@ nativeReceive model data =
                             { model | falcon = disconnect model.falcon }
 
                         ( Bridge, False ) ->
-                            { model | bridge = disconnect model.falcon }
+                            { model | bridge = disconnect model.bridge }
 
-                        ( _, True ) ->
-                            model
+                        ( Falcon, True ) ->
+                            { model | falcon = connect model.falcon }
+
+                        ( Bridge, True ) ->
+                            { model | bridge = connect model.bridge }
             in
             ( { newModel
                 | notifications = Notifications.update (Notifications.New message) model.notifications
               }
-            , FC.bridgeVersion
+            , case ( model.bridge, newModel.bridge ) of
+                ( NotConnected _, Connected _ ) ->
+                    FC.bridgeVersion
+
+                _ ->
+                    Cmd.none
             )
 
         Ok (BridgeError error) ->
@@ -426,6 +463,7 @@ fromResponse model response =
                                         { address = connectionAddress model.falcon
                                         , version = falconInfo.version
                                         }
+                                , graphstatus = Just falconInfo.status
                             }
                     in
                     if falconInfo.status == NOGRAPH then
@@ -829,7 +867,7 @@ displayResource model =
                             [ height fill
                             , width fill
                             ]
-                            [ graphControlToolbar
+                            [ graphControlToolbar (Maybe.withDefault FG.NOGRAPH model.graphstatus)
                             , html
                                 (Html.map GraphControl <|
                                     FG.drawGraph model.graphArea.height graph
@@ -866,8 +904,36 @@ displayResource model =
         )
 
 
-graphControlToolbar : Element Msg
-graphControlToolbar =
+graphControlToolbar : FG.GraphStatus -> Element Msg
+graphControlToolbar status =
+    let
+        statusDependent : List (Element Msg)
+        statusDependent =
+            case status of
+                FG.READY ->
+                    [ Input.button
+                        [ htmlAttribute <| HA.title "Start processing" ]
+                        { label = text "▶"
+                        , onPress = Just StartGraph
+                        }
+                    , Input.button
+                        [ htmlAttribute <| HA.title "Destroy graph" ]
+                        { label = text "✘"
+                        , onPress = Just DestroyGraph
+                        }
+                    ]
+
+                FG.PROCESSING ->
+                    [ Input.button
+                        [ htmlAttribute <| HA.title "Stop processing" ]
+                        { label = text "⏹"
+                        , onPress = Just StopGraph
+                        }
+                    ]
+
+                _ ->
+                    []
+    in
     row
         [ width fill
         , Background.color (rgb255 0 0 0)
@@ -875,32 +941,19 @@ graphControlToolbar =
         , spacing 10
         , Font.color (rgb255 255 255 255)
         ]
-        [ Input.button
-            [ htmlAttribute <| HA.title "Stop processing" ]
-            { label = text "⏹"
-            , onPress = Just StopGraph
-            }
-        , Input.button
-            [ htmlAttribute <| HA.title "Start processing" ]
-            { label = text "▶"
-            , onPress = Just StartGraph
-            }
-        , Input.button
-            [ htmlAttribute <| HA.title "Destroy graph" ]
-            { label = text "✘"
-            , onPress = Just DestroyGraph
-            }
-        , Input.button
-            [ htmlAttribute <| HA.title "Reset view" ]
-            { label = text "↺"
-            , onPress = Just ResetGraphView
-            }
-        , Input.button
-            [ htmlAttribute <| HA.title "Save graph to file" ]
-            { label = text "💾"
-            , onPress = Just SaveGraph
-            }
-        ]
+        (statusDependent
+            ++ [ Input.button
+                    [ htmlAttribute <| HA.title "Reset view" ]
+                    { label = text "↺"
+                    , onPress = Just ResetGraphView
+                    }
+               , Input.button
+                    [ htmlAttribute <| HA.title "Save graph to file" ]
+                    { label = text "💾"
+                    , onPress = Just SaveGraph
+                    }
+               ]
+        )
 
 
 inputButton : String -> Msg -> Element Msg
