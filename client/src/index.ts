@@ -14,11 +14,13 @@ import { chartdata } from './plot';
 
 console.message = window.location.search.includes('debug')
     ? (...xs: unknown[]) => {
-          console.debug(xs);
+          console.log(...xs);
       }
     : () => {
           return;
       };
+
+console.message('IN DEBUG MODE');
 
 // Start the Elm GUI application.
 const app = Elm.Main.init({
