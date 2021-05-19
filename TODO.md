@@ -37,7 +37,7 @@
 - [x] Remove bridge downscaling and improve plot performance
 
 ## Beta 1 (6-May)
-- [ ] Modify static options before building the graph (rebuild when user clicks START)
+- [x] Modify static options before building the graph (rebuild when user clicks START)
 - [x] Track graph state
 - [x] Graph nodes should have a "collapse" button that displays only node name/type and expands
       to a scrollable list of all options.
@@ -58,6 +58,7 @@
 - [ ] Display counters for filterd | dropped | stimulation events. Can these be saved (as a file).
 - [ ] JOSS draft paper.
 - [x] Fix Bridge connection status display
+- [ ] Display favicon
 
 ## Nice to have
 - [-] Windows build of the client [WONTFIX; too difficult to cross compile a windows binary with libzmq]

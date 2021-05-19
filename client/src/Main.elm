@@ -535,6 +535,7 @@ fromResponse model response =
 
                         Just g ->
                             if g.dirty == Nothing then
+                                -- User clicked on the "destroy graph" button
                                 ( { model | graph = Nothing }, FC.resources )
 
                             else
