@@ -1,7 +1,8 @@
 module FalconProcessor exposing
-    ( FalconProcessor, FalconPort, FalconConnector
+    ( FalconProcessor, FalconPort, FalconConnector, parseProcessor
     , parseConnector, saveConnector
-    , State, StatePermission(..), ValueType(..), encodeValueType, parseProcessor, saveState, updateState
+    , State, StatePermission(..), StateValue(..), encodeState, saveState, updateState, decodeState
+    , OptionValue(..), encodeOption, updateOptions, decodeOption
     )
 
 {-| Represent vertices and edges in a Falcon processing graph.
@@ -16,17 +17,29 @@ String for now.
 This module also implements parsing of special-purpose notation
 in Falcon graphs including the connections section.
 
-@docs FalconProcessor, FalconPort, FalconConnector
+@docs FalconProcessor, FalconPort, FalconConnector, parseProcessor
 
 
 # Special notation parsing
 
 @docs parseConnector, saveConnector
 
+
+# Dynamic processor state
+
+@docs State, StatePermission, StateValue, encodeState, saveState, updateState, decodeState
+
+
+# Static processor options
+
+@docs OptionValue, encodeOption, updateOptions, decodeOption
+
 -}
 
+import Basics.Extra exposing (flip)
 import Dict exposing (Dict)
 import List.Extra as ListE
+import Maybe.Extra as MaybeE
 import Parser
     exposing
         ( (|.)
@@ -47,6 +60,7 @@ import Parser
         , symbol
         )
 import Set
+import Yaml.Decode as Decode
 import Yaml.Encode as Encode
 
 
@@ -56,7 +70,7 @@ type alias FalconProcessor =
     { name : String -- unique name of a processor
     , class : String -- class name of a processor
     , ports : List FalconPort -- edges connect to these
-    , options : Dict String ValueType -- options attached to each processor
+    , options : Dict String OptionValue -- options attached to each processor
     , state : Dict String State -- state attached to each processor
     }
 
@@ -77,10 +91,17 @@ type alias FalconConnector =
     }
 
 
-type ValueType
-    = Boolean Bool
-    | Number Float
-    | Str String
+type OptionValue
+    = OptionBool Bool
+    | OptionNum Float
+    | OptionStr String
+    | OptionList (List OptionValue)
+    | OptionMap (Dict String OptionValue)
+
+
+type StateValue
+    = StateBool Bool
+    | StateNum Float
 
 
 type StatePermission
@@ -90,7 +111,7 @@ type StatePermission
 
 
 type alias State =
-    { value : ValueType
+    { value : StateValue
     , permission : StatePermission
     }
 
@@ -178,9 +199,28 @@ saveState processor stateName =
 -- HELPERS
 
 
-updateState : String -> State -> FalconProcessor -> FalconProcessor
+updateState : String -> StateValue -> FalconProcessor -> FalconProcessor
 updateState name value proc =
-    { proc | state = Dict.update name (always (Just value)) proc.state }
+    { proc
+        | state =
+            Dict.update name
+                (flip MaybeE.andMap <|
+                    Just (\state -> { state | value = value })
+                )
+                proc.state
+    }
+
+
+updateOptions : String -> OptionValue -> FalconProcessor -> FalconProcessor
+updateOptions name value proc =
+    { proc
+        | options =
+            Dict.update name
+                (flip MaybeE.andMap <|
+                    Just (always value)
+                )
+                proc.options
+    }
 
 
 {-| Parser for connection endpoints.
@@ -379,13 +419,13 @@ encodeStateChange processor stateName =
         state =
             Dict.get stateName processor.state
 
-        encodeState : Encode.Encoder
-        encodeState =
+        encodeStateRec : Encode.Encoder
+        encodeStateRec =
             Encode.record
                 [ ( stateName
                   , case state of
                         Just s ->
-                            encodeValueType s.value
+                            encodeState s.value
 
                         Nothing ->
                             Encode.null
@@ -393,23 +433,85 @@ encodeStateChange processor stateName =
                 ]
     in
     Encode.record
-        [ ( processor.name, encodeState ) ]
+        [ ( processor.name, encodeStateRec ) ]
 
 
-encodeValueType : ValueType -> Encode.Encoder
-encodeValueType value =
+
+-- ENCODING
+
+
+encodeState : StateValue -> Encode.Encoder
+encodeState value =
     case value of
-        Boolean b ->
-            Encode.int
-                (if b then
-                    1
+        StateBool b ->
+            Encode.bool b
 
-                 else
-                    0
-                )
-
-        Number n ->
+        StateNum n ->
             Encode.float n
 
-        Str s ->
+
+encodeOption : OptionValue -> Encode.Encoder
+encodeOption value =
+    case value of
+        OptionBool b ->
+            Encode.bool b
+
+        OptionNum n ->
+            Encode.float n
+
+        OptionStr s ->
             Encode.string s
+
+        OptionList l ->
+            Encode.list encodeOption l
+
+        OptionMap m ->
+            Encode.dict identity encodeOption m
+
+
+
+-- DECODING
+
+
+{-| Decode a YAML state description into a `State`
+-}
+decodeState : Decode.Decoder State
+decodeState =
+    let
+        permission : String -> StatePermission
+        permission p =
+            case p of
+                "W" ->
+                    Write
+
+                "R" ->
+                    Read
+
+                _ ->
+                    None
+    in
+    Decode.map2 State
+        (Decode.field "value" <|
+            Decode.oneOf
+                [ Decode.map StateNum Decode.float
+                , Decode.map StateBool Decode.bool
+                ]
+        )
+        (Decode.field "permission" Decode.string
+            |> Decode.map permission
+        )
+
+
+{-| Decode a YAML option description into a `OptionValue`
+-}
+decodeOption : Decode.Decoder OptionValue
+decodeOption =
+    Decode.oneOf
+        [ Decode.float |> Decode.map OptionNum
+        , Decode.bool |> Decode.map OptionBool
+        , Decode.list (Decode.lazy (\_ -> decodeOption))
+            |> Decode.map OptionList
+        , Decode.dict (Decode.lazy (\_ -> decodeOption))
+            |> Decode.map OptionMap
+        , Decode.string |> Decode.map OptionStr
+        ]

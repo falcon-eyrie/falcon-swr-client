@@ -1,9 +1,9 @@
 module FalconGraph exposing
-    ( FalconGraph, GraphMsg, GraphStatus(..)
+    ( FalconGraph, GraphMsg(..), GraphStatus(..)
     , loadGraph, saveGraph
     , update, status
     , drawGraph, reset, resize
-    , parseGraphState
+    , graphStatus, parseGraphState, undirty, unionGraphs
     )
 
 {-| This module deals with building, displaying, and modifying a Falcon graph from its YAML definition and back.
@@ -34,22 +34,9 @@ module FalconGraph exposing
 
 import Basics.Extra exposing (uncurry)
 import Color exposing (Color)
-import Dict
+import Dict exposing (Dict)
 import FalconControl as FC
-import FalconProcessor
-    exposing
-        ( FalconConnector
-        , FalconProcessor
-        , State
-        , StatePermission(..)
-        , ValueType(..)
-        , encodeValueType
-        , parseConnector
-        , parseProcessor
-        , saveConnector
-        , saveState
-        , updateState
-        )
+import FalconProcessor as FP
 import Force
 import Graph exposing (Edge, Graph, Node, NodeContext)
 import Html exposing (Html)
@@ -123,7 +110,7 @@ type alias Entity =
     Force.Entity
         Int
         { value :
-            { processor : FalconProcessor
+            { processor : FP.FalconProcessor
             , width : Float
             , height : Float
             , ui : Maybe NodeUi
@@ -135,11 +122,11 @@ type alias Entity =
 and edges, pair of `FalconConnector`.
 -}
 type alias GraphImpl =
-    Graph Entity ( FalconConnector, FalconConnector )
+    Graph Entity ( FP.FalconConnector, FP.FalconConnector )
 
 
 type alias FalconNodeContext =
-    NodeContext Entity ( FalconConnector, FalconConnector )
+    NodeContext Entity ( FP.FalconConnector, FP.FalconConnector )
 
 
 {-| What a mouse cursor could be touching: either a node or the canvas.
@@ -157,10 +144,15 @@ type alias FalconGraph =
     , viewPort : Vec2 -- The size of the viewport to display the graph in
     , viewPortOffset : Vec2 -- x and y panning of the view on the graph
     , scale : Float -- graph view zoom level
+    , status : GraphStatus -- current state of the falcon state machine
+    , dirty : Maybe GraphImpl -- Inhabited with the "old" graph after modifying an option
     }
 
 
-{-| Simulated link between nodes in the graph
+{-| Simulated link between nodes in the graph.
+
+    This is used for initial graph layout.
+
 -}
 type alias Link =
     { source : Int
@@ -178,7 +170,8 @@ type GraphMsg
     | DragEnd Vec2
     | ZoomIn
     | ZoomOut
-    | StateChange Int String State
+    | StateChange Int String FP.StateValue
+    | OptionsChange Int String FP.OptionValue
     | ToggleShowOptions Int
     | ToggleShowStates Int
 
@@ -246,7 +239,9 @@ loadGraph yaml =
         |> Result.mapError errorMessage
         |> Result.map
             (\graph ->
-                FalconGraph graph Nothing (vec2 608 801) (vec2 0 0) 1.0
+                -- TODO: This fixed size is wrong!
+                -- It should be a parameter since we have access to the window size now
+                FalconGraph graph Nothing (vec2 608 801) (vec2 0 0) 1.0 NOGRAPH Nothing
             )
 
 
@@ -254,6 +249,11 @@ loadGraph yaml =
 -}
 saveGraph : FalconGraph -> String
 saveGraph graph =
+    saveGraphInternal graph.graph
+
+
+saveGraphInternal : GraphImpl -> String
+saveGraphInternal graph =
     Encode.toString 4 (encodeFalconGraph graph)
 
 
@@ -394,7 +394,7 @@ drawGraph viewHeight graph =
 
         -- Processors
         , g [ class [ "nodes" ] ] <|
-            List.map drawNodeElement nodes
+            List.map (drawNodeElement graph.status) nodes
         ]
 
 
@@ -491,20 +491,39 @@ update msg graph =
         ZoomOut ->
             ( { graph | scale = max 0.1 (graph.scale - 0.1) }, Cmd.none )
 
-        StateChange nodeId stateName state ->
+        StateChange nodeId stateName value ->
             let
                 updatedGraph =
-                    changeState nodeId stateName state graph.graph
+                    changeState nodeId stateName value graph.graph
             in
             ( { graph | graph = updatedGraph }
             , cmdUpdateState updatedGraph nodeId stateName
             )
+
+        OptionsChange nodeId optionName value ->
+            let
+                updatedGraph =
+                    changeOptions nodeId optionName value graph.graph
+
+                dirty =
+                    if graph.dirty == Nothing then
+                        Just graph.graph
+
+                    else
+                        graph.dirty
+            in
+            ( { graph | graph = updatedGraph, dirty = dirty }, Cmd.none )
 
         ToggleShowOptions nodeId ->
             ( { graph | graph = Graph.update nodeId (Maybe.map (toggleShowUi Options)) graph.graph }, Cmd.none )
 
         ToggleShowStates nodeId ->
             ( { graph | graph = Graph.update nodeId (Maybe.map (toggleShowUi States)) graph.graph }, Cmd.none )
+
+
+graphStatus : GraphStatus -> FalconGraph -> FalconGraph
+graphStatus graphstatus graph =
+    { graph | status = graphstatus }
 
 
 {-| Parse a string into a `FalconInfo`
@@ -525,6 +544,67 @@ status info =
         |> Result.mapError showYamlError
 
 
+unionGraphs : FalconGraph -> FalconGraph -> Result String FalconGraph
+unionGraphs oldGraph newGraph =
+    let
+        nameAndClass : FP.FalconProcessor -> String
+        nameAndClass p =
+            p.name ++ " " ++ p.class
+
+        connectorsToString : ( FP.FalconConnector, FP.FalconConnector ) -> String
+        connectorsToString ( c1, c2 ) =
+            FP.saveConnector c1 ++ "=" ++ FP.saveConnector c2
+
+        newProcs : List String
+        newProcs =
+            Graph.nodes newGraph.graph
+                |> List.map (.label >> .value >> .processor >> nameAndClass)
+                |> List.sort
+
+        oldProcs : List String
+        oldProcs =
+            Graph.nodes oldGraph.graph
+                |> List.map (.label >> .value >> .processor >> nameAndClass)
+                |> List.sort
+
+        newConns : List String
+        newConns =
+            Graph.edges newGraph.graph
+                |> List.map (connectorsToString << .label)
+                |> List.sort
+
+        oldConns : List String
+        oldConns =
+            Graph.edges oldGraph.graph
+                |> List.map (connectorsToString << .label)
+                |> List.sort
+    in
+    if newProcs == oldProcs && newConns == oldConns then
+        -- Update options and states for each processor
+        Ok
+            { oldGraph
+                | graph =
+                    Graph.mapNodes
+                        (\node ->
+                            Maybe.map (updateProc node) (Maybe.map (.node >> .label) (Graph.get node.id newGraph.graph))
+                                |> Maybe.withDefault node
+                        )
+                        oldGraph.graph
+                , dirty = Nothing
+            }
+
+    else
+        Err "These graphs are not the same"
+
+
+undirty : FalconGraph -> FalconGraph
+undirty graph =
+    { graph
+        | graph = Maybe.withDefault graph.graph graph.dirty
+        , dirty = Nothing
+    }
+
+
 
 -- HELPERS
 
@@ -533,7 +613,7 @@ cmdUpdateState : GraphImpl -> Int -> String -> Cmd msg
 cmdUpdateState graph nodeId stateName =
     case Graph.get nodeId graph of
         Just ctx ->
-            saveState ctx.node.label.value.processor stateName
+            FP.saveState ctx.node.label.value.processor stateName
                 |> FC.update
 
         _ ->
@@ -564,7 +644,7 @@ labelLens =
     Lens get set
 
 
-processorLens : Lens Entity FalconProcessor
+processorLens : Lens Entity FP.FalconProcessor
 processorLens =
     let
         get a =
@@ -634,14 +714,27 @@ moveNode nodeId position graph =
     Graph.update nodeId (Maybe.map mover) graph
 
 
-changeState : Int -> String -> State -> GraphImpl -> GraphImpl
-changeState nodeId name state graph =
+changeState : Int -> String -> FP.StateValue -> GraphImpl -> GraphImpl
+changeState nodeId name value graph =
     let
         changer : FalconNodeContext -> FalconNodeContext
         changer ctx =
             Lens.modify
                 (Lens.compose nodeLens (Lens.compose labelLens processorLens))
-                (updateState name state)
+                (FP.updateState name value)
+                ctx
+    in
+    Graph.update nodeId (Maybe.map changer) graph
+
+
+changeOptions : Int -> String -> FP.OptionValue -> GraphImpl -> GraphImpl
+changeOptions nodeId name value graph =
+    let
+        changer : FalconNodeContext -> FalconNodeContext
+        changer ctx =
+            Lens.modify
+                (Lens.compose nodeLens (Lens.compose labelLens processorLens))
+                (FP.updateOptions name value)
                 ctx
     in
     Graph.update nodeId (Maybe.map changer) graph
@@ -661,20 +754,32 @@ toggleShowUi ui ctx =
         ctx
 
 
-makeGraph : List FalconProcessor -> List ( FalconConnector, FalconConnector ) -> GraphImpl
+updateProc : Entity -> Entity -> Entity
+updateProc old new =
+    Lens.modify processorLens
+        (\proc ->
+            { proc
+                | options = Dict.union new.value.processor.options proc.options
+                , state = Dict.union new.value.processor.state proc.state
+            }
+        )
+        old
+
+
+makeGraph : List FP.FalconProcessor -> List ( FP.FalconConnector, FP.FalconConnector ) -> GraphImpl
 makeGraph processors connectors =
     let
-        checkConnected : ( FalconProcessor, FalconProcessor, ( FalconConnector, FalconConnector ) ) -> Bool
+        checkConnected : ( FP.FalconProcessor, FP.FalconProcessor, ( FP.FalconConnector, FP.FalconConnector ) ) -> Bool
         checkConnected ( p1, p2, ( c1, c2 ) ) =
             p1.name == c1.processor && p2.name == c2.processor
 
-        whereIs : FalconProcessor -> List FalconProcessor -> Maybe Int
+        whereIs : FP.FalconProcessor -> List FP.FalconProcessor -> Maybe Int
         whereIs p ps =
             List.indexedMap Tuple.pair ps
                 |> ListE.find (\( _, proc ) -> proc.name == p.name)
                 |> Maybe.map Tuple.first
 
-        edges : List (Edge ( FalconConnector, FalconConnector ))
+        edges : List (Edge ( FP.FalconConnector, FP.FalconConnector ))
         edges =
             ListE.lift3 (\p1 p2 conn -> ( p1, p2, conn ))
                 processors
@@ -723,17 +828,30 @@ makeGraph processors connectors =
 
 decodeFalconGraph : Yaml.Decoder GraphImpl
 decodeFalconGraph =
-    Yaml.map4 (\procs conns opts _ -> makeGraph (attachOptions procs opts) conns)
+    let
+        attachOptions :
+            Dict String (Dict String FP.OptionValue)
+            -> FP.FalconProcessor
+            -> FP.FalconProcessor
+        attachOptions options proc =
+            FP.FalconProcessor
+                proc.name
+                proc.class
+                proc.ports
+                (Dict.union
+                    proc.options
+                    (Maybe.withDefault Dict.empty (Dict.get proc.name options))
+                )
+                proc.state
+    in
+    Yaml.map4 (\procs conns opts _ -> makeGraph (List.map (attachOptions opts) procs) conns)
         (Yaml.at [ "graph", "processors" ] decodeProcessors)
         (Yaml.at [ "graph", "connections" ] decodeConnections)
-        (Yaml.maybe (Yaml.field "options" (Yaml.dict decodeOptions))
-            |> Yaml.andThen
-                (Debug.log
-                    "options"
-                    (\opt ->
-                        Yaml.succeed <| Maybe.withDefault Dict.empty opt
-                    )
-                )
+        (Yaml.maybe
+            (Yaml.field "options"
+                (Yaml.dict (Yaml.field "options" decodeOptions))
+            )
+            |> Yaml.map (Maybe.withDefault Dict.empty)
         )
         (Yaml.at [ "falcon", "version" ]
             (Yaml.oneOf
@@ -744,7 +862,7 @@ decodeFalconGraph =
         )
 
 
-decodeConnections : Yaml.Decoder (List ( FalconConnector, FalconConnector ))
+decodeConnections : Yaml.Decoder (List ( FP.FalconConnector, FP.FalconConnector ))
 decodeConnections =
     let
         listToTuple : List a -> Maybe ( a, a )
@@ -756,14 +874,14 @@ decodeConnections =
                 _ ->
                     Nothing
 
-        endPoints : String -> Maybe (List ( FalconConnector, FalconConnector ))
+        endPoints : String -> Maybe (List ( FP.FalconConnector, FP.FalconConnector ))
         endPoints s =
             String.split "=" s
-                |> List.map parseConnector
+                |> List.map FP.parseConnector
                 |> listToTuple
                 |> Maybe.map (uncurry ListE.zip)
 
-        parse : String -> Yaml.Decoder (List ( FalconConnector, FalconConnector ))
+        parse : String -> Yaml.Decoder (List ( FP.FalconConnector, FP.FalconConnector ))
         parse s =
             case endPoints s of
                 Just connectors ->
@@ -781,16 +899,16 @@ decodeConnections =
         |> Yaml.andThen flatten
 
 
-decodeProcessors : Yaml.Decoder (List FalconProcessor)
+decodeProcessors : Yaml.Decoder (List FP.FalconProcessor)
 decodeProcessors =
     let
-        createProcessor : ( String, ( String, Maybe (Dict.Dict String ValueType), Maybe (Dict.Dict String State) ) ) -> List FalconProcessor
+        createProcessor : ( String, ( String, Maybe (Dict.Dict String FP.OptionValue), Maybe (Dict.Dict String FP.State) ) ) -> List FP.FalconProcessor
         createProcessor ( name, ( class, options, state ) ) =
             String.trim name
-                |> parseProcessor
+                |> FP.parseProcessor
                 |> List.map
                     (\n ->
-                        FalconProcessor n
+                        FP.FalconProcessor n
                             class
                             []
                             (Maybe.withDefault Dict.empty options)
@@ -801,7 +919,7 @@ decodeProcessors =
         (Yaml.map3 (\cls opt state -> ( cls, opt, state ))
             (Yaml.field "class" Yaml.string)
             (Yaml.maybe (Yaml.field "options" decodeOptions))
-            (Yaml.maybe (Yaml.field "states" decodeState))
+            (Yaml.maybe (Yaml.field "states" (Yaml.dict FP.decodeState)))
         )
         |> Yaml.andThen
             (Yaml.succeed
@@ -811,67 +929,13 @@ decodeProcessors =
             )
 
 
-decodeOptions : Yaml.Decoder (Dict.Dict String ValueType)
+decodeOptions : Yaml.Decoder (Dict.Dict String FP.OptionValue)
 decodeOptions =
-    Yaml.maybe
-        (Yaml.dict <|
-            Yaml.oneOf
-                [ Yaml.float |> Yaml.map Number
-                , Yaml.bool |> Yaml.map Boolean
-                , Yaml.string |> Yaml.map Str
-                ]
-        )
+    Yaml.maybe (Yaml.dict FP.decodeOption)
         |> Yaml.andThen (\a -> Yaml.succeed (Maybe.withDefault Dict.empty a))
 
 
-decodeState : Yaml.Decoder (Dict.Dict String State)
-decodeState =
-    let
-        permission : String -> StatePermission
-        permission val =
-            case val of
-                "W" ->
-                    Write
-
-                "R" ->
-                    Read
-
-                _ ->
-                    None
-    in
-    Yaml.dict
-        (Yaml.map2 State
-            (Yaml.field "value" <|
-                Yaml.oneOf
-                    [ Yaml.float
-                        |> Yaml.map Number
-                    , Yaml.bool
-                        |> Yaml.map Boolean
-                    ]
-            )
-            (Yaml.field "permission" Yaml.string |> Yaml.map permission)
-        )
-
-
-attachOptions : List FalconProcessor -> Dict.Dict String (Dict.Dict String ValueType) -> List FalconProcessor
-attachOptions procs opts =
-    let
-        attachOptionsImpl : FalconProcessor -> FalconProcessor
-        attachOptionsImpl proc =
-            FalconProcessor
-                proc.name
-                proc.class
-                proc.ports
-                (Dict.union
-                    proc.options
-                    (Maybe.withDefault Dict.empty (Dict.get proc.name opts))
-                )
-                proc.state
-    in
-    List.map attachOptionsImpl procs
-
-
-encodeFalconGraph : FalconGraph -> Encode.Encoder
+encodeFalconGraph : GraphImpl -> Encode.Encoder
 encodeFalconGraph graph =
     Encode.record
         [ ( "falcon", Encode.record [ ( "version", Encode.float 1.0 ) ] )
@@ -880,10 +944,10 @@ encodeFalconGraph graph =
                 [ ( "processors"
                   , encodeProcessors <|
                         List.map (.processor << .value << .label) <|
-                            Graph.nodes graph.graph
+                            Graph.nodes graph
                   )
                 , ( "connections"
-                  , encodeConnections (List.map .label (Graph.edges graph.graph))
+                  , encodeConnections (List.map .label (Graph.edges graph))
                   )
                 ]
           )
@@ -897,15 +961,15 @@ encodeFalconGraph graph =
                             )
                         )
                     <|
-                        Graph.nodes graph.graph
+                        Graph.nodes graph
           )
         ]
 
 
-encodeProcessors : List FalconProcessor -> Encode.Encoder
+encodeProcessors : List FP.FalconProcessor -> Encode.Encoder
 encodeProcessors processors =
     let
-        encodeProcessor : FalconProcessor -> Encode.Encoder
+        encodeProcessor : FP.FalconProcessor -> Encode.Encoder
         encodeProcessor proc =
             Encode.record
                 [ ( "class", Encode.string proc.class )
@@ -916,31 +980,31 @@ encodeProcessors processors =
         |> Encode.dict identity encodeProcessor
 
 
-encodeConnections : List ( FalconConnector, FalconConnector ) -> Encode.Encoder
+encodeConnections : List ( FP.FalconConnector, FP.FalconConnector ) -> Encode.Encoder
 encodeConnections =
     let
-        encodeConnection : ( FalconConnector, FalconConnector ) -> Encode.Encoder
+        encodeConnection : ( FP.FalconConnector, FP.FalconConnector ) -> Encode.Encoder
         encodeConnection ( from, to ) =
             Encode.string
-                (saveConnector from ++ "=" ++ saveConnector to)
+                (FP.saveConnector from ++ "=" ++ FP.saveConnector to)
     in
     Encode.list encodeConnection
 
 
-encodeOptions : Dict.Dict String (Dict.Dict String ValueType) -> Encode.Encoder
+encodeOptions : Dict.Dict String (Dict.Dict String FP.OptionValue) -> Encode.Encoder
 encodeOptions opts =
     let
-        encodeOptionDict : Dict.Dict String ValueType -> Encode.Encoder
+        encodeOptionDict : Dict.Dict String FP.OptionValue -> Encode.Encoder
         encodeOptionDict options =
             Encode.record
-                [ ( "options", Encode.dict identity encodeValueType options )
+                [ ( "options", Encode.dict identity FP.encodeOption options )
                 ]
     in
     Dict.filter (\_ v -> Dict.size v > 0) opts
         |> Encode.dict identity encodeOptionDict
 
 
-drawLinkElement : GraphImpl -> Edge ( FalconConnector, FalconConnector ) -> Svg msg
+drawLinkElement : GraphImpl -> Edge ( FP.FalconConnector, FP.FalconConnector ) -> Svg msg
 drawLinkElement graph edge =
     let
         coordinate : { a | x : Float, y : Float } -> Vec2
@@ -1022,39 +1086,32 @@ drawLinkElement graph edge =
         []
 
 
-handleChecked : Int -> String -> State -> Bool -> GraphMsg
-handleChecked nodeId name state checked =
-    let
-        newState : State
-        newState =
-            case state.value of
-                Boolean _ ->
-                    State (Boolean checked) state.permission
-
-                _ ->
-                    state
-    in
-    StateChange nodeId name newState
-
-
-handleChange : Int -> String -> State -> Json.Decoder GraphMsg
-handleChange nodeId name state =
-    let
-        toFloat value =
-            String.toFloat value
-                |> Maybe.withDefault 0
-                |> Json.succeed
-    in
-    Json.map (\val -> StateChange nodeId name (State (Number val) state.permission))
-        (Json.at
-            [ "target", "value" ]
-            Json.string
-            |> Json.andThen toFloat
+handleStateChange : (FP.StateValue -> GraphMsg) -> Json.Decoder GraphMsg
+handleStateChange messageCtor =
+    Json.map messageCtor
+        (Json.at [ "target", "value" ] Json.float
+            |> Json.map FP.StateNum
         )
 
 
-drawNodeElement : Node Entity -> Svg GraphMsg
-drawNodeElement node =
+handleOptionChange : (FP.OptionValue -> GraphMsg) -> Json.Decoder GraphMsg
+handleOptionChange messageCtor =
+    Json.map messageCtor
+        (Json.at [ "target", "value" ] Json.string
+            |> Json.andThen
+                (\val ->
+                    case Yaml.fromString FP.decodeOption val of
+                        Ok opt ->
+                            Json.succeed opt
+
+                        Err err ->
+                            Json.fail (Yaml.errorToString err)
+                )
+        )
+
+
+drawNodeElement : GraphStatus -> Node Entity -> Svg GraphMsg
+drawNodeElement graphstatus node =
     let
         top : Float
         top =
@@ -1072,17 +1129,32 @@ drawNodeElement node =
         nodeName =
             node.label.value.processor.name
 
-        displayHeight : ValueType -> Float
-        displayHeight s =
+        stateHeight : FP.StateValue -> Float
+        stateHeight s =
             case s of
-                Boolean _ ->
+                FP.StateBool _ ->
                     25
 
-                Number _ ->
+                FP.StateNum _ ->
                     50
 
-                Str _ ->
+        optionHeight : FP.OptionValue -> Float
+        optionHeight s =
+            case s of
+                FP.OptionBool _ ->
+                    25
+
+                FP.OptionNum _ ->
                     50
+
+                FP.OptionStr _ ->
+                    50
+
+                FP.OptionList l ->
+                    List.sum (List.map optionHeight l)
+
+                FP.OptionMap m ->
+                    List.sum (List.map optionHeight (Dict.values m))
 
         height : Float
         height =
@@ -1090,7 +1162,7 @@ drawNodeElement node =
                 Just States ->
                     nodeHeight
                         + (List.map
-                            (displayHeight << .value)
+                            (stateHeight << .value)
                             (Dict.values node.label.value.processor.state)
                             |> List.sum
                           )
@@ -1099,7 +1171,7 @@ drawNodeElement node =
                 Just Options ->
                     nodeHeight
                         + (List.map
-                            displayHeight
+                            optionHeight
                             (Dict.values node.label.value.processor.options)
                             |> List.sum
                           )
@@ -1116,10 +1188,10 @@ drawNodeElement node =
             , height = height - 36
             }
 
-        viewOption : ( String, ValueType ) -> Html GraphMsg
+        viewOption : ( String, FP.OptionValue ) -> Html GraphMsg
         viewOption ( name, value ) =
             case value of
-                Boolean b ->
+                FP.OptionBool b ->
                     Html.div
                         [ Html.Attributes.style "width" (String.fromFloat width ++ "px")
                         ]
@@ -1127,8 +1199,8 @@ drawNodeElement node =
                             [ Html.Attributes.type_ "checkbox"
                             , Html.Attributes.checked b
                             , Html.Attributes.id (nodeName ++ name)
-
-                            --, onCheck (handleChecked node.id name state)
+                            , Html.Attributes.disabled (graphstatus /= READY)
+                            , onCheck (\checked -> OptionsChange node.id name (FP.OptionBool checked))
                             ]
                             []
                         , Html.label
@@ -1139,7 +1211,7 @@ drawNodeElement node =
                             [ Html.text name ]
                         ]
 
-                Number n ->
+                FP.OptionNum n ->
                     Html.div
                         [ Html.Attributes.style "width"
                             (String.fromFloat width ++ "px")
@@ -1153,22 +1225,23 @@ drawNodeElement node =
                             [ Html.text name ]
                         , Html.input
                             [ Html.Attributes.type_ "number"
+                            , Html.Attributes.step "any"
                             , Html.Attributes.id (nodeName ++ name)
-
-                            --, Html.Attributes.style "height" "12px"
+                            , Html.Attributes.disabled (graphstatus /= READY)
                             , Html.Attributes.style "height" "32px"
                             , Html.Attributes.style "width" (String.fromFloat (width - 20) ++ "px")
                             , Html.Attributes.style "display" "block"
                             , Html.Attributes.value (String.fromFloat n)
-
-                            --, on "change" (handleChange node.id name state)
+                            , on "change" (handleOptionChange (OptionsChange node.id name))
                             ]
                             []
                         ]
 
-                Str s ->
+                _ ->
                     Html.div
-                        []
+                        [ Html.Attributes.style "width"
+                            (String.fromFloat width ++ "px")
+                        ]
                         [ Html.label
                             [ Html.Attributes.for (nodeName ++ name)
                             , Html.Attributes.style "font-size" "10px"
@@ -1181,17 +1254,17 @@ drawNodeElement node =
                             , Html.Attributes.style "height" "32px"
                             , Html.Attributes.style "width" (String.fromFloat (width - 20) ++ "px")
                             , Html.Attributes.style "display" "block"
-                            , Html.Attributes.value s
-
-                            --, on "change" (handleChange node.id name state)
+                            , Html.Attributes.value (Encode.toString 0 (FP.encodeOption value))
+                            , Html.Attributes.disabled (graphstatus /= READY)
+                            , on "input" (handleOptionChange (OptionsChange node.id name))
                             ]
                             []
                         ]
 
-        viewState : ( String, State ) -> Html GraphMsg
+        viewState : ( String, FP.State ) -> Html GraphMsg
         viewState ( name, state ) =
             case state.value of
-                Boolean b ->
+                FP.StateBool b ->
                     Html.div
                         [ Html.Attributes.style "width" (String.fromFloat (width - 2) ++ "px")
                         ]
@@ -1199,10 +1272,8 @@ drawNodeElement node =
                             [ Html.Attributes.type_ "checkbox"
                             , Html.Attributes.checked b
                             , Html.Attributes.id (nodeName ++ name)
-
-                            --, Html.Attributes.style "height" "8px"
-                            , Html.Attributes.disabled (state.permission /= Write)
-                            , onCheck (handleChecked node.id name state)
+                            , Html.Attributes.disabled (state.permission /= FP.Write)
+                            , onCheck (\checked -> StateChange node.id name (FP.StateBool checked))
                             ]
                             []
                         , Html.label
@@ -1213,7 +1284,7 @@ drawNodeElement node =
                             [ Html.text name ]
                         ]
 
-                Number n ->
+                FP.StateNum n ->
                     Html.div
                         [ Html.Attributes.style "width"
                             (String.fromFloat (width - 2) ++ "px")
@@ -1227,43 +1298,14 @@ drawNodeElement node =
                             [ Html.text name ]
                         , Html.input
                             [ Html.Attributes.type_ "number"
+                            , Html.Attributes.step "any"
                             , Html.Attributes.id (nodeName ++ name)
-
-                            --, Html.Attributes.style "height" "12px"
-                            --, Html.Attributes.style "width" "90%"
                             , Html.Attributes.style "height" "32px"
                             , Html.Attributes.style "width" (String.fromFloat (width - 20) ++ "px")
                             , Html.Attributes.style "display" "block"
                             , Html.Attributes.value (String.fromFloat n)
-                            , Html.Attributes.disabled (state.permission /= Write)
-                            , on "change" (handleChange node.id name state)
-                            ]
-                            []
-                        ]
-
-                Str s ->
-                    Html.div
-                        [ Html.Attributes.style "width"
-                            (String.fromFloat (width - 2) ++ "px")
-                        ]
-                        [ Html.label
-                            [ Html.Attributes.for (nodeName ++ name)
-                            , Html.Attributes.style "font-size" "10px"
-                            , Html.Attributes.style "display" "block"
-                            ]
-                            [ Html.text name ]
-                        , Html.input
-                            [ Html.Attributes.id (nodeName ++ name)
-
-                            --, Html.Attributes.style "height" "12px"
-                            , Html.Attributes.style "height" "32px"
-
-                            --, Html.Attributes.style "width" "90%"
-                            , Html.Attributes.style "width" (String.fromFloat (width - 20) ++ "px")
-                            , Html.Attributes.style "display" "block"
-                            , Html.Attributes.value s
-                            , Html.Attributes.disabled (state.permission /= Write)
-                            , on "change" (handleChange node.id name state)
+                            , Html.Attributes.disabled (state.permission /= FP.Write)
+                            , on "change" (handleStateChange (StateChange node.id name))
                             ]
                             []
                         ]
@@ -1424,8 +1466,8 @@ svgTab tabpos namepos name ( tabcolor, namecolor ) msg =
 
 showOptionsUi :
     UiLocation
-    -> (( String, ValueType ) -> Html GraphMsg)
-    -> List ( String, ValueType )
+    -> (( String, FP.OptionValue ) -> Html GraphMsg)
+    -> List ( String, FP.OptionValue )
     -> Maybe (Svg GraphMsg)
 showOptionsUi { x, y, width, height } viewOption options =
     if List.length options > 0 then
@@ -1448,8 +1490,8 @@ showOptionsUi { x, y, width, height } viewOption options =
 
 showStatesUi :
     UiLocation
-    -> (( String, State ) -> Html GraphMsg)
-    -> List ( String, State )
+    -> (( String, FP.State ) -> Html GraphMsg)
+    -> List ( String, FP.State )
     -> Maybe (Svg GraphMsg)
 showStatesUi { x, y, width, height } viewState states =
     if List.length states > 0 then

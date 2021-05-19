@@ -1,9 +1,17 @@
 module TestGraphDecoding exposing (suite)
 
-import Dict
+import Dict exposing (Dict)
 import Expect
 import FalconGraph exposing (FalconGraph, loadGraph)
-import FalconProcessor exposing (FalconProcessor, StatePermission(..), StateType(..), saveConnector)
+import FalconProcessor
+    exposing
+        ( FalconProcessor
+        , OptionValue(..)
+        , State
+        , StatePermission(..)
+        , StateValue(..)
+        , saveConnector
+        )
 import Graph
 import Test exposing (Test, describe, test)
 import Yaml.Decode exposing (fromString, value)
@@ -249,7 +257,7 @@ graph:
       options:
         encoding: binary
         format: compact
-    ripple-filter:
+    ripple_filter1:
       inports:
         data:
           datatype: multichannel
@@ -265,6 +273,26 @@ graph:
           buffer_size: 200
           wait_strategy: blocking
       class: MultiChannelFilter
+      options: &1
+        filter:
+          file: iir_ripple_low_delay/matlab_design/iir_ripple_low_delay.filter
+    ripple_filter2:
+      inports:
+        data:
+          datatype: multichannel
+          nslots_min: 0
+          nslots_max: 256
+          cache: false
+          time_out: -1
+      outports:
+        data:
+          datatype: multichannel
+          nslots_min: 0
+          nslots_max: 256
+          buffer_size: 200
+          wait_strategy: blocking
+      class: MultiChannelFilter
+      options: *1
     source:
       outports:
         cx:
@@ -290,7 +318,8 @@ graph:
           cx: [9]
   connections:
     - source.hp.0=ripple-filter.data.0
-    - ripple-filter.data.1=CORTEX-detector.data.0
+    - ripple-filter1.data.1=ripple_filter2.data.0
+    - ripple-filter2.data.1=CORTEX-detector.data.0
     - CORTEX-detector.events.0=eventfilter.blocking-events.0
     - eventfilter.events.0=networksink.data.0
   states: ~
@@ -299,97 +328,88 @@ graph:
 
 suite : Test
 suite =
-    let
-        simple : Maybe FalconGraph
-        simple =
-            loadGraph simpleGraph |> Result.toMaybe
-
-        complex : Maybe FalconGraph
-        complex =
-            loadGraph graphFragment |> Result.toMaybe
-
-        miso : Maybe FalconGraph
-        miso =
-            loadGraph misoFragment |> Result.toMaybe
-
-        fullGraph : Maybe FalconGraph
-        fullGraph =
-            loadGraph fullGraphText |> Result.toMaybe
-
-        graphYaml : Maybe FalconGraph
-        graphYaml =
-            loadGraph graphYamlResponse |> Result.toMaybe
-    in
     describe "decoding graphs"
         [ test "simple size" <|
             \_ ->
-                Expect.equal 2 <|
-                    Maybe.withDefault -1 <|
-                        Maybe.map (Graph.size << .graph) simple
+                loadGraph simpleGraph
+                    |> Result.map (Graph.size << .graph)
+                    |> Expect.equal (Ok 2)
         , test "complex size" <|
             \_ ->
-                Expect.equal 4 <|
-                    Maybe.withDefault 0 <|
-                        Maybe.map (Graph.size << .graph) complex
+                loadGraph graphFragment
+                    |> Result.map (Graph.size << .graph)
+                    |> Expect.equal (Ok 4)
         , test "miso size" <|
             \_ ->
-                Expect.equal 3 <|
-                    Maybe.withDefault 0 <|
-                        Maybe.map (Graph.size << .graph) miso
+                loadGraph misoFragment
+                    |> Result.map (Graph.size << .graph)
+                    |> Expect.equal (Ok 3)
+        , test "fullGraph size" <|
+            \_ ->
+                loadGraph fullGraphText
+                    |> Result.map (Graph.size << .graph)
+                    |> Expect.equal (Ok 11)
         , test "graph yaml size" <|
             \_ ->
-                Expect.equal 5 <|
-                    Maybe.withDefault 0 <|
-                        Maybe.map (Graph.size << .graph) graphYaml
+                loadGraph graphYamlResponse
+                    |> Result.map (Graph.size << .graph)
+                    |> Expect.equal (Ok 6)
         , test "simple: check first node" <|
             \_ ->
                 let
-                    result : Maybe FalconProcessor
+                    result : Result String (Maybe FalconProcessor)
                     result =
-                        Maybe.andThen (Graph.get 0 << .graph) simple
-                            |> Maybe.map (.processor << .value << .label << .node)
+                        loadGraph simpleGraph
+                            |> Result.map
+                                (Maybe.map (.processor << .value << .label << .node)
+                                    << Graph.get 0
+                                    << .graph
+                                )
 
                     expected : FalconProcessor
                     expected =
                         FalconProcessor "sink" "ZMQSerializer" [] Dict.empty Dict.empty
                 in
-                Expect.equal (Just expected) result
+                Expect.equal result (Ok (Just expected))
         , test "simple: check second node" <|
             \_ ->
                 let
-                    result : Maybe FalconProcessor
+                    result : Result String (Maybe FalconProcessor)
                     result =
-                        Maybe.map (.processor << .value << .label << .node) <|
-                            Maybe.andThen (Graph.get 1 << .graph) simple
-
-                    expected : Maybe FalconProcessor
-                    expected =
-                        fromString value "4"
-                            |> Result.toMaybe
-                            |> Maybe.map
-                                (\value4 ->
-                                    FalconProcessor "source" "NlxReader" [] (Dict.fromList [ ( "some option", value4 ) ]) Dict.empty
+                        loadGraph simpleGraph
+                            |> Result.map
+                                (Maybe.map (.processor << .value << .label << .node)
+                                    << Graph.get 1
+                                    << .graph
                                 )
+
+                    expected : FalconProcessor
+                    expected =
+                        FalconProcessor
+                            "source"
+                            "NlxReader"
+                            []
+                            (Dict.fromList [ ( "some option", OptionNum 4 ) ])
+                            Dict.empty
                 in
-                Expect.equal expected result
+                Expect.equal result (Ok (Just expected))
         , test "miso: check multi-in" <|
             \_ ->
                 let
-                    result : List String
+                    result : Result String (List String)
                     result =
-                        Maybe.map
-                            (List.map
-                                (\e ->
-                                    String.join "="
-                                        [ saveConnector <| Tuple.first e.label
-                                        , saveConnector <| Tuple.second e.label
-                                        ]
+                        loadGraph misoFragment
+                            |> Result.map
+                                (List.map
+                                    (\e ->
+                                        String.join "="
+                                            [ saveConnector <| Tuple.first e.label
+                                            , saveConnector <| Tuple.second e.label
+                                            ]
+                                    )
+                                    << Graph.edges
+                                    << .graph
                                 )
-                                << Graph.edges
-                                << .graph
-                            )
-                            miso
-                            |> Maybe.withDefault []
 
                     expected : List String
                     expected =
@@ -397,25 +417,24 @@ suite =
                         , "p:out.f:upstream1=p:in1.f:downstream"
                         ]
                 in
-                Expect.equal result expected
+                Expect.equal result (Ok expected)
         , test "complex: roundtrip connections" <|
             \_ ->
                 let
-                    result : List String
+                    result : Result String (List String)
                     result =
-                        Maybe.map
-                            (List.map
-                                (\e ->
-                                    String.join "="
-                                        [ saveConnector <| Tuple.first e.label
-                                        , saveConnector <| Tuple.second e.label
-                                        ]
+                        loadGraph graphFragment
+                            |> Result.map
+                                (List.map
+                                    (\e ->
+                                        String.join "="
+                                            [ saveConnector <| Tuple.first e.label
+                                            , saveConnector <| Tuple.second e.label
+                                            ]
+                                    )
+                                    << Graph.edges
+                                    << .graph
                                 )
-                                << Graph.edges
-                                << .graph
-                            )
-                            complex
-                            |> Maybe.withDefault []
 
                     expected : List String
                     expected =
@@ -425,49 +444,32 @@ suite =
                         , "p:data.f:ripple_filter1=s:0.p:data.f:HIPPOCAMPUS_detector"
                         ]
                 in
-                Expect.equal result expected
-        , test "fullGraph: size" <|
-            \_ ->
-                Expect.equal 11 <|
-                    Maybe.withDefault 0 <|
-                        Maybe.map (Graph.size << .graph) fullGraph
+                Expect.equal result (Ok expected)
         , test "graph yaml states" <|
             \_ ->
                 let
+                    result : Result String (List (Dict String State))
                     result =
-                        graphYaml
-                            |> Maybe.map
-                                (List.filter (\node -> not (Dict.isEmpty node.label.value.processor.state))
+                        loadGraph graphYamlResponse
+                            |> Result.map
+                                (List.map (\node -> node.label.value.processor.state)
+                                    << List.filter
+                                        (\node ->
+                                            not (Dict.isEmpty node.label.value.processor.state)
+                                        )
                                     << Graph.nodes
                                     << .graph
                                 )
-                            |> Maybe.withDefault []
-                            |> List.map (\node -> node.label.value.processor.state)
 
+                    expected : List (Dict String State)
                     expected =
                         [ Dict.fromList
-                            [ ( "analysis-lockout-time"
-                              , { permission = Write
-                                , value = Number 30
-                                }
-                              )
-                            , ( "deviation"
-                              , { permission = Read
-                                , value = Number 0
-                                }
-                              )
-                            , ( "stream-events"
-                              , { permission = Write
-                                , value = Boolean True
-                                }
-                              )
-                            , ( "stream-statistics"
-                              , { permission = Write
-                                , value = Boolean False
-                                }
-                              )
+                            [ ( "analysis-lockout-time", State (StateNum 30) Write )
+                            , ( "deviation", State (StateNum 0) Read )
+                            , ( "stream-events", State (StateBool True) Write )
+                            , ( "stream-statistics", State (StateBool False) Write )
                             ]
                         ]
                 in
-                Expect.equal result expected
+                Expect.equal result (Ok expected)
         ]

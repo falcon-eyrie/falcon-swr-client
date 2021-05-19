@@ -26,7 +26,9 @@ import Html.Events
 import Json.Decode as Json
 import Loading
 import LogView exposing (Msg(..))
+import Maybe.Extra as MaybeE
 import Notifications
+import Result.Extra as ResultE
 import Task
 import Time
 
@@ -75,7 +77,6 @@ type alias Model =
     , falcon : Connection
     , bridge : Connection
     , graph : Maybe FG.FalconGraph
-    , graphstatus : Maybe GraphStatus -- Falcon state machine status
     , log : LogView.Log
     , resources : List String
     , viewportSize : { width : Int, height : Int }
@@ -102,6 +103,8 @@ type Msg
     | DestroyGraph
     | SaveGraph
     | ResetGraphView
+    | RestoreDirtyGraph
+    | RebuildGraph
     | ToggleDisplay UserInterface
     | ClearPlot String
     | ResetPlot String
@@ -116,7 +119,8 @@ init viewport =
               , falcon = NotConnected ""
               , bridge = NotConnected ""
               , graph = Nothing
-              , graphstatus = Nothing
+
+              --, graphstatus = Nothing
               , log = LogView.init Time.utc
               , resources = []
               , viewportSize = { width = viewport.width, height = viewport.height }
@@ -209,6 +213,12 @@ update msg model =
         ResetGraphView ->
             ( { model | graph = Maybe.map FG.reset model.graph }, Cmd.none )
 
+        RestoreDirtyGraph ->
+            ( { model | graph = Maybe.map FG.undirty model.graph }, Cmd.none )
+
+        RebuildGraph ->
+            ( model, FC.destroy )
+
         ToggleDisplay window ->
             let
                 ( graphWindow, plotWindow, logWindow ) =
@@ -284,14 +294,32 @@ updateWindowDisplay model window =
 
 guiLoadGraph : Model -> String -> Model
 guiLoadGraph model graphText =
-    case FG.loadGraph graphText of
-        Ok data ->
-            { model | graph = Just data }
+    let
+        updateModel : Result String FG.FalconGraph -> Model
+        updateModel res =
+            case res of
+                Ok graph ->
+                    { model | graph = Just graph }
 
-        Err err ->
-            { model
-                | notifications = Notifications.update (Notifications.New err) model.notifications
-            }
+                Err err ->
+                    { model
+                        | notifications = Notifications.update (Notifications.New err) model.notifications
+                    }
+
+        loaded : Result String FG.FalconGraph
+        loaded =
+            FG.loadGraph graphText
+    in
+    updateModel
+        (case model.graph of
+            Nothing ->
+                loaded
+
+            Just oldGraph ->
+                loaded
+                    |> Result.andThen (FG.unionGraphs oldGraph)
+                    |> ResultE.orElse loaded
+        )
 
 
 disconnect : Connection -> Connection
@@ -361,17 +389,17 @@ nativeReceive model data =
     case Json.decodeValue decodeMessage data of
         Ok (Log log) ->
             let
-                newState =
+                newStatus =
                     if log.level == LogView.STATE then
                         FG.parseGraphState log.message
                             |> Result.toMaybe
 
                     else
-                        model.graphstatus
+                        Maybe.map .status model.graph
             in
             ( { model
                 | log = LogView.update (NewLogMessage log) model.log
-                , graphstatus = newState
+                , graph = MaybeE.andMap model.graph (Maybe.map FG.graphStatus newStatus)
               }
             , Cmd.none
             )
@@ -463,14 +491,20 @@ fromResponse model response =
                                         { address = connectionAddress model.falcon
                                         , version = falconInfo.version
                                         }
-                                , graphstatus = Just falconInfo.status
+                                , graph = Maybe.map (FG.graphStatus falconInfo.status) model.graph
                             }
                     in
                     if falconInfo.status == NOGRAPH then
                         ( newModel, FC.resources )
 
                     else
-                        ( newModel, FC.graphDefinition )
+                        ( newModel
+                        , if model.graph == Nothing then
+                            FC.graphDefinition
+
+                          else
+                            Cmd.none
+                        )
 
                 Err msg ->
                     ( { model | notifications = Notifications.update (Notifications.New msg) model.notifications }
@@ -495,7 +529,16 @@ fromResponse model response =
         ( [ "graph", "destroy" ], [ status ] ) ->
             case status of
                 "OK" ->
-                    ( { model | graph = Nothing }, FC.resources )
+                    case model.graph of
+                        Nothing ->
+                            ( model, FC.resources )
+
+                        Just g ->
+                            if g.dirty == Nothing then
+                                ( { model | graph = Nothing }, FC.resources )
+
+                            else
+                                ( model, FC.build (FG.saveGraph g) )
 
                 msg ->
                     ( { model | notifications = Notifications.update (Notifications.New msg) model.notifications }
@@ -503,7 +546,7 @@ fromResponse model response =
                     )
 
         ( [ "graph", "yaml" ], [ yaml ] ) ->
-            ( guiLoadGraph model yaml, Cmd.none )
+            ( guiLoadGraph model yaml, FC.status )
 
         ( [ "resources", "list", "graphs" ], resources ) ->
             ( { model | resources = resources }, Cmd.none )
@@ -867,7 +910,7 @@ displayResource model =
                             [ height fill
                             , width fill
                             ]
-                            [ graphControlToolbar (Maybe.withDefault FG.NOGRAPH model.graphstatus)
+                            [ graphControlToolbar graph.status (graph.dirty /= Nothing)
                             , html
                                 (Html.map GraphControl <|
                                     FG.drawGraph model.graphArea.height graph
@@ -904,24 +947,38 @@ displayResource model =
         )
 
 
-graphControlToolbar : FG.GraphStatus -> Element Msg
-graphControlToolbar status =
+graphControlToolbar : FG.GraphStatus -> Bool -> Element Msg
+graphControlToolbar status dirty =
     let
         statusDependent : List (Element Msg)
         statusDependent =
             case status of
                 FG.READY ->
-                    [ Input.button
-                        [ htmlAttribute <| HA.title "Start processing" ]
-                        { label = text "▶"
-                        , onPress = Just StartGraph
-                        }
-                    , Input.button
-                        [ htmlAttribute <| HA.title "Destroy graph" ]
-                        { label = text "✘"
-                        , onPress = Just DestroyGraph
-                        }
-                    ]
+                    if not dirty then
+                        [ Input.button
+                            [ htmlAttribute <| HA.title "Start processing" ]
+                            { label = text "▶"
+                            , onPress = Just StartGraph
+                            }
+                        , Input.button
+                            [ htmlAttribute <| HA.title "Destroy graph" ]
+                            { label = text "✘"
+                            , onPress = Just DestroyGraph
+                            }
+                        ]
+
+                    else
+                        [ Input.button
+                            [ htmlAttribute <| HA.title "Accept changes" ]
+                            { label = text "✓"
+                            , onPress = Just RebuildGraph
+                            }
+                        , Input.button
+                            [ htmlAttribute <| HA.title "Reject changes" ]
+                            { label = text "✘"
+                            , onPress = Just RestoreDirtyGraph
+                            }
+                        ]
 
                 FG.PROCESSING ->
                     [ Input.button
@@ -936,7 +993,11 @@ graphControlToolbar status =
     in
     row
         [ width fill
-        , Background.color (rgb255 0 0 0)
+        , if not dirty then
+            Background.color (rgb255 0 0 0)
+
+          else
+            Background.color (rgb255 255 0 0)
         , padding 5
         , spacing 10
         , Font.color (rgb255 255 255 255)

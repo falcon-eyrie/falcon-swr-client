@@ -6,7 +6,7 @@
     "elm-version": "0.19.1",
     "dependencies": {
         "direct": {
-            "MaybeJustJames/yaml": "2.0.0",
+            "MaybeJustJames/yaml": "2.0.2",
             "arturopala/elm-monocle": "2.2.0",
             "avh4/elm-color": "1.0.0",
             "elm/browser": "1.0.2",
@@ -19,10 +19,12 @@
             "elm-community/basics-extra": "4.1.0",
             "elm-community/graph": "6.0.0",
             "elm-community/list-extra": "8.3.0",
+            "elm-community/maybe-extra": "5.2.0",
+            "elm-community/result-extra": "2.4.0",
             "elm-community/typed-svg": "7.0.0",
             "elm-explorations/linear-algebra": "1.0.3",
             "folkertdev/svg-path-lowlevel": "4.0.1",
-            "gampleman/elm-visualization": "2.2.0",
+            "gampleman/elm-visualization": "2.3.0",
             "mdgriffith/elm-ui": "1.1.8",
             "mpizenberg/elm-pointer-events": "4.0.2",
             "perzanko/elm-loading": "2.0.4",
