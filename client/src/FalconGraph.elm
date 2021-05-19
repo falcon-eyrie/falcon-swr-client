@@ -51,8 +51,7 @@ import Monocle.Lens as Lens exposing (Lens)
 import Path.LowLevel as SvgPath
 import TypedSvg
     exposing
-        ( circle
-        , defs
+        ( defs
         , g
         , line
         , marker
@@ -62,7 +61,6 @@ import TypedSvg
         , rect
         , svg
         , text_
-        , title
         )
 import TypedSvg.Attributes
     exposing
@@ -676,25 +674,6 @@ uiLens =
 
                 newVal =
                     { val | ui = new }
-            in
-            { entity | value = newVal }
-    in
-    Lens get set
-
-
-heightLens : Lens Entity Float
-heightLens =
-    let
-        get entity =
-            entity.value.height
-
-        set new entity =
-            let
-                val =
-                    entity.value
-
-                newVal =
-                    { val | height = new }
             in
             { entity | value = newVal }
     in

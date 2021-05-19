@@ -1,7 +1,7 @@
 module FalconProcessor exposing
     ( FalconProcessor, FalconPort, FalconConnector, parseProcessor
     , parseConnector, saveConnector
-    , State, StatePermission(..), StateValue(..), encodeState, saveState, updateState, decodeState
+    , State, StatePermission(..), StateValue(..), saveState, updateState, decodeState
     , OptionValue(..), encodeOption, updateOptions, decodeOption
     )
 

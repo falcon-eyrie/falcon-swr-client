@@ -2,7 +2,7 @@ module TestGraphDecoding exposing (suite)
 
 import Dict exposing (Dict)
 import Expect
-import FalconGraph exposing (FalconGraph, loadGraph)
+import FalconGraph exposing (loadGraph)
 import FalconProcessor
     exposing
         ( FalconProcessor
@@ -14,7 +14,6 @@ import FalconProcessor
         )
 import Graph
 import Test exposing (Test, describe, test)
-import Yaml.Decode exposing (fromString, value)
 
 
 simpleGraph : String

@@ -12,7 +12,7 @@ import * as Client from './client';
 import { FALCON_BRIDGE_URL, FALCON_BRIDGE_CONNECTION_TIMEOUT } from './constants';
 import { chartdata } from './plot';
 
-console.message = window.location.search.includes('debug')
+const log_message = window.location.search.includes('debug')
     ? (...xs: unknown[]) => {
           console.log(...xs);
       }
@@ -20,7 +20,7 @@ console.message = window.location.search.includes('debug')
           return;
       };
 
-console.message('IN DEBUG MODE');
+log_message('IN DEBUG MODE');
 
 // Start the Elm GUI application.
 const app = Elm.Main.init({
@@ -51,7 +51,7 @@ const messages: Client.MessageHandler = (message: Client.FalconMessage): void =>
         case 'ack' /* Falls through */:
         case 'status' /* Falls through */:
         case 'error' /* Falls through */:
-            console.message('Received message: ', message);
+            log_message('Received message: ', message);
             app.ports.receiveMessage.send(message);
             break;
 
