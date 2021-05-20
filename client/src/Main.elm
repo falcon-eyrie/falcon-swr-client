@@ -9,9 +9,10 @@ related functions are grouped together.
 -}
 
 import Browser
-import Browser.Events exposing (onResize)
+import Browser.Events exposing (onKeyUp, onResize)
 import Element exposing (..)
 import Element.Background as Background
+import Element.Border as Border
 import Element.Events as Event
 import Element.Font as Font
 import Element.Input as Input
@@ -72,6 +73,19 @@ type UserInterface
     | LogArea
 
 
+type alias ButtonLabel =
+    String
+
+
+type alias TooltipLabel =
+    String
+
+
+type Side
+    = Left
+    | Right
+
+
 type alias Model =
     { notifications : List Notifications.Notification
     , falcon : Connection
@@ -83,6 +97,7 @@ type alias Model =
     , graphArea : Window
     , plotArea : Window
     , logArea : Window
+    , helpModal : Bool
     }
 
 
@@ -109,6 +124,10 @@ type Msg
     | ClearPlot String
     | ResetPlot String
     | WindowResize Int Int
+    | ShowHelpModal
+    | HideHelpModal
+    | ToggleHelpModal
+    | Noop
 
 
 init : { width : Int, height : Int } -> ( Model, Cmd Msg )
@@ -127,6 +146,7 @@ init viewport =
               , graphArea = Window True graphW (windowHeight viewport.height)
               , plotArea = Window True plotW (windowHeight viewport.height)
               , logArea = Window True logW (windowHeight viewport.height)
+              , helpModal = False
               }
             , FC.bridgeVersion
             )
@@ -260,6 +280,18 @@ update msg model =
                       }
                     , FC.resizePlots
                     )
+
+        ShowHelpModal ->
+            ( { model | helpModal = True }, Cmd.none )
+
+        HideHelpModal ->
+            ( { model | helpModal = False }, Cmd.none )
+
+        ToggleHelpModal ->
+            ( { model | helpModal = not model.helpModal }, Cmd.none )
+
+        Noop ->
+            ( model, Cmd.none )
 
 
 updateWindowDisplay : Model -> UserInterface -> ( Window, Window, Window )
@@ -593,6 +625,21 @@ windowHeight viewportHeight =
 
 view : Model -> Browser.Document Msg
 view model =
+    let
+        attrs =
+            if model.helpModal then
+                [ width fill
+                , height fill
+                , inFront (map NotificationCtl <| Notifications.view model.notifications)
+                , inFront helpModal
+                ]
+
+            else
+                [ width fill
+                , height fill
+                , inFront (map NotificationCtl <| Notifications.view model.notifications)
+                ]
+    in
     { title = "Falcon Client"
     , body =
         [ Element.layoutWith
@@ -604,10 +651,7 @@ view model =
                     }
                 ]
             }
-            [ width fill
-            , height fill
-            , inFront (map NotificationCtl <| Notifications.view model.notifications)
-            ]
+            attrs
             (column
                 [ width fill
                 , height fill
@@ -774,12 +818,6 @@ mainApp model =
                 ]
 
 
-fileSelect : Element Msg
-fileSelect =
-    el [ centerX, centerY ] <|
-        inputButton "Load graph from file" YamlRequested
-
-
 mainPlot : Model -> Element Msg
 mainPlot model =
     column
@@ -789,24 +827,14 @@ mainPlot model =
         ]
         [ row
             [ width fill
-            , height (px 30)
             , Background.color (rgb255 0 0 0)
             , Font.color (rgb255 255 255 255)
-            , spacing 20
+            , spacing 30
             , padding 5
             ]
-            [ Input.button
-                [ centerX
-                , centerY
-                , htmlAttribute <| HA.title "Clear plot"
-                ]
-                { label = text "✘", onPress = Just (ClearPlot "main") }
-            , Input.button
-                [ centerX
-                , centerY
-                , htmlAttribute <| HA.title "Follow live data"
-                ]
-                { label = text "⏭", onPress = Just (ResetPlot "main") }
+            [ customButton "❓" "Help with plot interaction" (Just ToggleHelpModal)
+            , customButton "✘" "Clear the plot" (Just <| ClearPlot "main")
+            , customButton "⏭" "Follow live data" (Just <| ResetPlot "main")
             ]
         , html <|
             Html.node "event-plot"
@@ -825,43 +853,21 @@ logArea model =
         , height (px model.logArea.height)
         , Background.color (rgb255 255 255 255)
         ]
-        ([ column
-            [ width (px 15)
-            , height fill
-            , Background.color (rgb255 0 0 0)
-            , Font.color (rgb255 255 255 255)
-            , Font.size 12
-            , mouseOver [ Background.color (rgb255 30 30 30) ]
-            , Event.onClick (ToggleDisplay LogArea)
-            ]
-            [ el
-                [ centerX
-                , centerY
-                , htmlAttribute (HA.style "pointer-events" "none")
+        (if model.logArea.displayed then
+            [ viewToggle Right True LogArea
+            , el
+                [ alignTop
+                , height fill
+                , width fill
+                , scrollbars
                 ]
-                (if model.logArea.displayed then
-                    text "▶"
-
-                 else
-                    text "◀"
+                (LogView.view model.log
+                    |> map LogControl
                 )
             ]
-         ]
-            ++ (if model.logArea.displayed then
-                    [ el
-                        [ alignTop
-                        , height fill
-                        , width fill
-                        , scrollbars
-                        ]
-                        (LogView.view model.log
-                            |> map LogControl
-                        )
-                    ]
 
-                else
-                    []
-               )
+         else
+            [ viewToggle Right False LogArea ]
         )
 
 
@@ -883,7 +889,7 @@ displayResource model =
         , height (px model.graphArea.height)
         , Background.color (rgb255 255 255 255)
         ]
-        ((if model.graphArea.displayed then
+        (if model.graphArea.displayed then
             [ el
                 [ width (px (model.graphArea.width - 15))
                 , height fill
@@ -918,33 +924,11 @@ displayResource model =
                                 )
                             ]
                 )
+            , viewToggle Left True GraphArea
             ]
 
-          else
-            []
-         )
-            ++ [ column
-                    [ width (px 15)
-                    , height fill
-                    , Background.color (rgb255 0 0 0)
-                    , Font.color (rgb255 255 255 255)
-                    , Font.size 12
-                    , mouseOver [ Background.color (rgb255 30 30 30) ]
-                    , Event.onClick (ToggleDisplay GraphArea)
-                    ]
-                    [ el
-                        [ centerX
-                        , centerY
-                        , htmlAttribute (HA.style "pointer-events" "none")
-                        ]
-                        (if model.graphArea.displayed then
-                            text "◀"
-
-                         else
-                            text "▶"
-                        )
-                    ]
-               ]
+         else
+            [ viewToggle Left False GraphArea ]
         )
 
 
@@ -956,66 +940,76 @@ graphControlToolbar status dirty =
             case status of
                 FG.READY ->
                     if not dirty then
-                        [ Input.button
-                            [ htmlAttribute <| HA.title "Start processing" ]
-                            { label = text "▶"
-                            , onPress = Just StartGraph
-                            }
-                        , Input.button
-                            [ htmlAttribute <| HA.title "Destroy graph" ]
-                            { label = text "✘"
-                            , onPress = Just DestroyGraph
-                            }
+                        [ customButton "▶" "Start processing" (Just StartGraph)
+                        , customButton "✘" "Destroy graph" (Just DestroyGraph)
                         ]
 
                     else
-                        [ Input.button
-                            [ htmlAttribute <| HA.title "Accept changes" ]
-                            { label = text "✓"
-                            , onPress = Just RebuildGraph
-                            }
-                        , Input.button
-                            [ htmlAttribute <| HA.title "Reject changes" ]
-                            { label = text "✘"
-                            , onPress = Just RestoreDirtyGraph
-                            }
+                        [ customButton "✓" "Accept changes" (Just RebuildGraph)
+                        , customButton "✘" "Reject changes" (Just RestoreDirtyGraph)
                         ]
 
                 FG.PROCESSING ->
-                    [ Input.button
-                        [ htmlAttribute <| HA.title "Stop processing" ]
-                        { label = text "⏹"
-                        , onPress = Just StopGraph
-                        }
-                    ]
+                    [ customButton "⏹" "Stop processing" (Just StopGraph) ]
 
                 _ ->
                     []
     in
     row
         [ width fill
-        , if not dirty then
-            Background.color (rgb255 0 0 0)
+        , case ( dirty, status ) of
+            ( True, _ ) ->
+                Background.color (rgb255 255 0 0)
 
-          else
-            Background.color (rgb255 255 0 0)
+            ( _, FG.PROCESSING ) ->
+                Background.color (rgb255 50 180 50)
+
+            _ ->
+                Background.color (rgb255 0 0 0)
         , padding 5
-        , spacing 10
+        , spacing 30
         , Font.color (rgb255 255 255 255)
         ]
         (statusDependent
-            ++ [ Input.button
-                    [ htmlAttribute <| HA.title "Reset view" ]
-                    { label = text "↺"
-                    , onPress = Just ResetGraphView
-                    }
-               , Input.button
-                    [ htmlAttribute <| HA.title "Save graph to file" ]
-                    { label = text "💾"
-                    , onPress = Just SaveGraph
-                    }
+            ++ [ customButton "↺" "Reset view" (Just ResetGraphView)
+               , customButton "💾" "Save graph to file" (Just SaveGraph)
                ]
         )
+
+
+helpModal : Element Msg
+helpModal =
+    el
+        [ centerX
+        , centerY
+        , width (minimum 300 shrink)
+        , height (minimum 100 shrink)
+        , Background.color (rgba 0 0 0 0.4)
+        , Border.rounded 25
+        , padding 20
+        , Font.color (rgb 0.8 0.8 0.8)
+        , Font.size 16
+        , Font.bold
+        ]
+        (column
+            [ width fill
+            , height fill
+            , Background.color (rgba 0.2 0.2 0.2 0.98)
+            , Border.rounded 10
+            , padding 15
+            , spacing 15
+            ]
+            [ text "• PAN: hold left-mouse-button and drag"
+            , text "• TRANSLATE X: scroll wheel"
+            , text "• TRANSLATE Y: hold \"Alt\" key + scroll wheel"
+            , text "• ZOOM X: hold \"Ctrl\" key + scroll wheel"
+            , text "• ZOOM Y: hold \"Ctrl\" + \"Alt\" keys + scroll wheel"
+            ]
+        )
+
+
+
+-- GENERIC UI ELEMENTS
 
 
 inputButton : String -> Msg -> Element Msg
@@ -1024,6 +1018,64 @@ inputButton buttonLabel onPress =
         Html.button
             [ Html.Events.onClick onPress ]
             [ Html.text buttonLabel ]
+
+
+fileSelect : Element Msg
+fileSelect =
+    el [ centerX, centerY ] <|
+        inputButton "Load graph from file" YamlRequested
+
+
+customButton : ButtonLabel -> TooltipLabel -> Maybe Msg -> Element Msg
+customButton label tooltip msg =
+    Input.button
+        [ centerX
+        , centerY
+        , paddingXY 3 0
+        , width <| minimum 40 shrink
+        , height (px 25)
+        , Border.width 1
+        , Border.color (rgb 1 1 1)
+        , Border.rounded 5
+        , Border.innerGlow (rgb 0.6 0.6 0.6) 1
+        , Background.color (rgb 0.2 0.2 0.2)
+        , Font.size 16
+        , Font.center
+        , htmlAttribute <| HA.title tooltip
+        ]
+        { label = el [ centerX, centerY ] (text label), onPress = msg }
+
+
+viewToggle : Side -> Bool -> UserInterface -> Element Msg
+viewToggle side displayed ui =
+    column
+        [ width (px 15)
+        , height fill
+        , Background.color (rgb255 0 0 0)
+        , Font.color (rgb255 255 255 255)
+        , Font.size 12
+        , mouseOver [ Background.color (rgb255 30 30 30) ]
+        , Event.onClick (ToggleDisplay ui)
+        ]
+        [ el
+            [ centerX
+            , centerY
+            , htmlAttribute (HA.style "pointer-events" "none")
+            ]
+            (case ( displayed, side ) of
+                ( True, Left ) ->
+                    text "◀"
+
+                ( False, Left ) ->
+                    text "▶"
+
+                ( True, Right ) ->
+                    text "▶"
+
+                ( False, Right ) ->
+                    text "◀"
+            )
+        ]
 
 
 
@@ -1101,6 +1153,23 @@ decodeStatusMessage =
         (Json.field "data" Json.string)
 
 
+keyDecoder : Json.Decoder Msg
+keyDecoder =
+    Json.map
+        (\key ->
+            case key of
+                "Escape" ->
+                    HideHelpModal
+
+                "?" ->
+                    ToggleHelpModal
+
+                _ ->
+                    Noop
+        )
+        (Json.field "key" Json.string)
+
+
 
 -- SUBSCRIPTIONS
 
@@ -1110,6 +1179,7 @@ subscriptions _ =
     Sub.batch
         [ FC.receiveMessage Recv
         , onResize WindowResize
+        , onKeyUp keyDecoder
         ]
 
 

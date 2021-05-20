@@ -48,9 +48,10 @@
   - (timestamp, ripple detection ignored | filtered | ... )
 - [ ] Tests
 - [x] Display Falcon server version and client version
-- [ ] Show hints for key combinations to interact with the plot
+- [x] Show hints for key combinations to interact with the plot
 - [x] Better falcon connection failure feedback
 - [x] Fix hang in bridge when we cannot send a message to a zmq socket
+- [ ] Initial size for the graph display is hardcoded
 
 ## Beta 2 (1-Jun)
 - [ ] Add in interactive markers for (filterd | dropped | stimulation) events that can be clicked and zoomed. Maybe in a
