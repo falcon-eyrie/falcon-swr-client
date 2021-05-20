@@ -41,29 +41,28 @@
 - [x] Track graph state
 - [x] Graph nodes should have a "collapse" button that displays only node name/type and expands
       to a scrollable list of all options.
-- [ ] Design the streaming data format to be more flexible and adapt client.
-  - (time since exp start, signal, thresh)
-  - (abs timestamp, ...)
-  - (debug info, ...)
-  - (timestamp, ripple detection ignored | filtered | ... )
-- [ ] Tests
 - [x] Display Falcon server version and client version
 - [x] Show hints for key combinations to interact with the plot
 - [x] Better falcon connection failure feedback
 - [x] Fix hang in bridge when we cannot send a message to a zmq socket
-- [ ] Initial size for the graph display is hardcoded
+- [x] Initial size for the graph display is hardcoded
+- [x] Fix Bridge connection status display
 
 ## Beta 2 (1-Jun)
 - [ ] Add in interactive markers for (filterd | dropped | stimulation) events that can be clicked and zoomed. Maybe in a
       seperate plot. These markers should be filterable.
 - [ ] Display counters for filterd | dropped | stimulation events. Can these be saved (as a file).
 - [ ] JOSS draft paper.
-- [x] Fix Bridge connection status display
-- [ ] Display favicon
+- [ ] Design the streaming data format to be more flexible and adapt client.
+  - (time since exp start, signal, thresh)
+  - (abs timestamp, ...)
+  - (debug info, ...)
+  - (timestamp, ripple detection ignored | filtered | ... )
+- [ ] Tests
 
 ## Nice to have
 - [-] Windows build of the client [WONTFIX; too difficult to cross compile a windows binary with libzmq]
-
+- [ ] Display favicon
 
 
 
