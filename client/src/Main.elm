@@ -124,7 +124,6 @@ type Msg
     | ClearPlot String
     | ResetPlot String
     | WindowResize Int Int
-    | ShowHelpModal
     | HideHelpModal
     | ToggleHelpModal
     | Noop
@@ -280,9 +279,6 @@ update msg model =
                       }
                     , FC.resizePlots
                     )
-
-        ShowHelpModal ->
-            ( { model | helpModal = True }, Cmd.none )
 
         HideHelpModal ->
             ( { model | helpModal = False }, Cmd.none )
