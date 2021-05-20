@@ -221,8 +221,8 @@ nodeHeight =
 
 {-| Parse a YAML graph definition into a `FalconGraph` structure
 -}
-loadGraph : String -> Result String FalconGraph
-loadGraph yaml =
+loadGraph : Float -> Float -> String -> Result String FalconGraph
+loadGraph width height yaml =
     let
         errorMessage : Yaml.Error -> String
         errorMessage err =
@@ -233,13 +233,18 @@ loadGraph yaml =
                 Yaml.Decoding msg ->
                     "Decoding graph: " ++ msg
     in
-    Yaml.fromString decodeFalconGraph yaml
+    Yaml.fromString (decodeFalconGraph width height) yaml
         |> Result.mapError errorMessage
         |> Result.map
             (\graph ->
-                -- TODO: This fixed size is wrong!
-                -- It should be a parameter since we have access to the window size now
-                FalconGraph graph Nothing (vec2 608 801) (vec2 0 0) 1.0 NOGRAPH Nothing
+                FalconGraph
+                    graph
+                    Nothing
+                    (vec2 width height)
+                    (vec2 0 0)
+                    1.0
+                    NOGRAPH
+                    Nothing
             )
 
 
@@ -745,8 +750,8 @@ updateProc old new =
         old
 
 
-makeGraph : List FP.FalconProcessor -> List ( FP.FalconConnector, FP.FalconConnector ) -> GraphImpl
-makeGraph processors connectors =
+makeGraph : ( Float, Float ) -> List FP.FalconProcessor -> List ( FP.FalconConnector, FP.FalconConnector ) -> GraphImpl
+makeGraph ( width, height ) processors connectors =
     let
         checkConnected : ( FP.FalconProcessor, FP.FalconProcessor, ( FP.FalconConnector, FP.FalconConnector ) ) -> Bool
         checkConnected ( p1, p2, ( c1, c2 ) ) =
@@ -777,36 +782,72 @@ makeGraph processors connectors =
                     )
                 |> List.map (\( p1, p2, cs ) -> Edge p1 p2 cs)
 
-        links : List Link
-        links =
-            List.map (\edge -> Link edge.from edge.to 200 (Just 2)) edges
+        nodes : List Int
+        nodes =
+            List.range 0 (List.length processors)
+
+        entities : List Entity
+        entities =
+            processors
+                |> List.map
+                    (\processor ->
+                        { processor = processor
+                        , width = nodeWidth
+                        , height = nodeHeight
+                        , ui = Nothing
+                        }
+                    )
+                |> List.indexedMap Force.entity
+
+        {- Heuristic to try to place the "source" at the top -}
+        sourceNode : List Int
+        sourceNode =
+            (case Graph.fromNodesAndEdges (List.map (\n -> Node n.id n) entities) edges |> Graph.checkAcyclic of
+                Ok acyclic ->
+                    case Graph.topologicalSort acyclic of
+                        [] ->
+                            Err ()
+
+                        x :: _ ->
+                            Ok [ x.node.id ]
+
+                Err _ ->
+                    Err ()
+            )
+                |> Result.withDefault
+                    (List.indexedMap Tuple.pair entities
+                        |> List.filter
+                            (\( _, e ) ->
+                                e.value.processor.name
+                                    == "source"
+                                    || e.value.processor.class
+                                    == "NlxReader"
+                                    || e.value.processor.class
+                                    == "NlxPureReader"
+                            )
+                        |> List.map Tuple.first
+                    )
 
         forces : List (Force.Force Int)
         forces =
-            [ Force.customLinks 1 links
-            , Force.manyBodyStrength -240 <| List.range 0 (List.length processors)
-            , Force.center 250 400 -- TODO: These should be dynamic on the window size
+            [ Force.customLinks 2 (List.map (\edge -> Link edge.from edge.to 10 (Just 2)) edges)
+            , Force.manyBodyStrength 50 nodes
+            , Force.center (width / 2) (height / 2)
+            , Force.collision nodeWidth nodes
+            , Force.towardsX (List.map (\id -> { node = id, strength = 10, target = width / 2 }) sourceNode)
+            , Force.towardsY (List.map (\id -> { node = id, strength = 10, target = height / 10 }) sourceNode)
             ]
     in
     Graph.fromNodesAndEdges
-        (processors
-            |> List.map
-                (\processor ->
-                    { processor = processor
-                    , width = nodeWidth
-                    , height = nodeHeight
-                    , ui = Nothing
-                    }
-                )
-            |> List.indexedMap Force.entity
+        (entities
             |> Force.computeSimulation (Force.simulation forces)
             |> List.map (\node -> Node node.id node)
         )
         edges
 
 
-decodeFalconGraph : Yaml.Decoder GraphImpl
-decodeFalconGraph =
+decodeFalconGraph : Float -> Float -> Yaml.Decoder GraphImpl
+decodeFalconGraph width height =
     let
         attachOptions :
             Dict String (Dict String FP.OptionValue)
@@ -823,7 +864,7 @@ decodeFalconGraph =
                 )
                 proc.state
     in
-    Yaml.map4 (\procs conns opts _ -> makeGraph (List.map (attachOptions opts) procs) conns)
+    Yaml.map4 (\procs conns opts _ -> makeGraph ( width, height ) (List.map (attachOptions opts) procs) conns)
         (Yaml.at [ "graph", "processors" ] decodeProcessors)
         (Yaml.at [ "graph", "connections" ] decodeConnections)
         (Yaml.maybe

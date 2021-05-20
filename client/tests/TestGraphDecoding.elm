@@ -330,27 +330,27 @@ suite =
     describe "decoding graphs"
         [ test "simple size" <|
             \_ ->
-                loadGraph simpleGraph
+                loadGraph 0 0 simpleGraph
                     |> Result.map (Graph.size << .graph)
                     |> Expect.equal (Ok 2)
         , test "complex size" <|
             \_ ->
-                loadGraph graphFragment
+                loadGraph 0 0 graphFragment
                     |> Result.map (Graph.size << .graph)
                     |> Expect.equal (Ok 4)
         , test "miso size" <|
             \_ ->
-                loadGraph misoFragment
+                loadGraph 0 0 misoFragment
                     |> Result.map (Graph.size << .graph)
                     |> Expect.equal (Ok 3)
         , test "fullGraph size" <|
             \_ ->
-                loadGraph fullGraphText
+                loadGraph 0 0 fullGraphText
                     |> Result.map (Graph.size << .graph)
                     |> Expect.equal (Ok 11)
         , test "graph yaml size" <|
             \_ ->
-                loadGraph graphYamlResponse
+                loadGraph 0 0 graphYamlResponse
                     |> Result.map (Graph.size << .graph)
                     |> Expect.equal (Ok 6)
         , test "simple: check first node" <|
@@ -358,7 +358,7 @@ suite =
                 let
                     result : Result String (Maybe FalconProcessor)
                     result =
-                        loadGraph simpleGraph
+                        loadGraph 0 0 simpleGraph
                             |> Result.map
                                 (Maybe.map (.processor << .value << .label << .node)
                                     << Graph.get 0
@@ -375,7 +375,7 @@ suite =
                 let
                     result : Result String (Maybe FalconProcessor)
                     result =
-                        loadGraph simpleGraph
+                        loadGraph 0 0 simpleGraph
                             |> Result.map
                                 (Maybe.map (.processor << .value << .label << .node)
                                     << Graph.get 1
@@ -397,7 +397,7 @@ suite =
                 let
                     result : Result String (List String)
                     result =
-                        loadGraph misoFragment
+                        loadGraph 0 0 misoFragment
                             |> Result.map
                                 (List.map
                                     (\e ->
@@ -422,7 +422,7 @@ suite =
                 let
                     result : Result String (List String)
                     result =
-                        loadGraph graphFragment
+                        loadGraph 0 0 graphFragment
                             |> Result.map
                                 (List.map
                                     (\e ->
@@ -449,7 +449,7 @@ suite =
                 let
                     result : Result String (List (Dict String State))
                     result =
-                        loadGraph graphYamlResponse
+                        loadGraph 0 0 graphYamlResponse
                             |> Result.map
                                 (List.map (\node -> node.label.value.processor.state)
                                     << List.filter

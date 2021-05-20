@@ -31,12 +31,12 @@ suite =
     let
         simple : Maybe FalconGraph
         simple =
-            loadGraph simpleGraph
+            loadGraph 0 0 simpleGraph
                 |> Result.toMaybe
 
         simpleRoundTrip : Maybe FalconGraph
         simpleRoundTrip =
-            Maybe.andThen (Result.toMaybe << loadGraph << saveGraph) simple
+            Maybe.andThen (Result.toMaybe << loadGraph 0 0 << saveGraph) simple
     in
     describe "Round trip simple graph"
         [ test "round-tripped has 2 nodes" <|

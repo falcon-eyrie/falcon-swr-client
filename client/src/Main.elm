@@ -93,7 +93,7 @@ type alias Model =
     , graph : Maybe FG.FalconGraph
     , log : LogView.Log
     , resources : List String
-    , viewportSize : { width : Int, height : Int }
+    , viewport : Window
     , graphArea : Window
     , plotArea : Window
     , logArea : Window
@@ -137,11 +137,9 @@ init viewport =
               , falcon = NotConnected ""
               , bridge = NotConnected ""
               , graph = Nothing
-
-              --, graphstatus = Nothing
               , log = LogView.init Time.utc
               , resources = []
-              , viewportSize = { width = viewport.width, height = viewport.height }
+              , viewport = Window True viewport.width viewport.height
               , graphArea = Window True graphW (windowHeight viewport.height)
               , plotArea = Window True plotW (windowHeight viewport.height)
               , logArea = Window True logW (windowHeight viewport.height)
@@ -271,7 +269,7 @@ update msg model =
             case windowWidth width displayed of
                 ( graphW, plotW, logW ) ->
                     ( { model
-                        | viewportSize = { width = width, height = height }
+                        | viewport = Window True width height
                         , graphArea = { displayed = model.graphArea.displayed, width = graphW, height = wHeight }
                         , plotArea = { displayed = model.plotArea.displayed, width = plotW, height = wHeight }
                         , logArea = { displayed = model.logArea.displayed, width = logW, height = wHeight }
@@ -293,15 +291,6 @@ update msg model =
 updateWindowDisplay : Model -> UserInterface -> ( Window, Window, Window )
 updateWindowDisplay model window =
     let
-        graphD =
-            model.graphArea.displayed
-
-        plotD =
-            model.plotArea.displayed
-
-        logD =
-            model.logArea.displayed
-
         zipWindows : ( Bool, Bool, Bool ) -> ( Int, Int, Int ) -> ( Int, Int, Int ) -> ( Window, Window, Window )
         zipWindows ( a1, a2, a3 ) ( b1, b2, b3 ) ( c1, c2, c3 ) =
             ( Window a1 b1 c1, Window a2 b2 c2, Window a3 b3 c3 )
@@ -309,15 +298,15 @@ updateWindowDisplay model window =
         displayed =
             case window of
                 GraphArea ->
-                    ( not graphD, plotD, logD )
+                    ( not model.graphArea.displayed, True, model.logArea.displayed )
 
                 LogArea ->
-                    ( graphD, plotD, not logD )
+                    ( model.graphArea.displayed, True, not model.logArea.displayed )
 
         wh =
-            windowHeight model.viewportSize.height
+            windowHeight model.viewport.height
     in
-    zipWindows displayed (windowWidth model.viewportSize.width displayed) ( wh, wh, wh )
+    zipWindows displayed (windowWidth model.viewport.width displayed) ( wh, wh, wh )
 
 
 guiLoadGraph : Model -> String -> Model
@@ -336,7 +325,7 @@ guiLoadGraph model graphText =
 
         loaded : Result String FG.FalconGraph
         loaded =
-            FG.loadGraph graphText
+            FG.loadGraph (toFloat model.graphArea.width) (toFloat model.graphArea.height) graphText
     in
     updateModel
         (case model.graph of
@@ -801,8 +790,8 @@ mainApp model =
 
         _ ->
             row
-                [ width (maximum model.viewportSize.width fill)
-                , height (maximum (model.viewportSize.height - 80) fill)
+                [ width (maximum model.viewport.width fill)
+                , height (maximum (model.viewport.height - 80) fill)
                 , alignTop
                 , Background.color (rgb255 200 200 200)
                 , padding 10
@@ -1032,12 +1021,13 @@ customButton label tooltip msg =
         , height (px 25)
         , Border.width 1
         , Border.color (rgb 1 1 1)
-        , Border.rounded 5
-        , Border.innerGlow (rgb 0.6 0.6 0.6) 1
+        , Border.rounded 8
         , Background.color (rgb 0.2 0.2 0.2)
         , Font.size 16
         , Font.center
         , htmlAttribute <| HA.title tooltip
+        , mouseOver [ Border.innerGlow (rgb 0.6 0.6 0.6) 1 ]
+        , mouseDown [ Border.color (rgb 0 0 0) ]
         ]
         { label = el [ centerX, centerY ] (text label), onPress = msg }
 
