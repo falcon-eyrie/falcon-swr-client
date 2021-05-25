@@ -90,6 +90,7 @@ type alias Model =
     { notifications : List Notifications.Notification
     , falcon : Connection
     , bridge : Connection
+    , addressPlaceholder : String
     , graph : Maybe FG.FalconGraph
     , log : LogView.Log
     , resources : List String
@@ -136,6 +137,7 @@ init viewport =
             ( { notifications = []
               , falcon = NotConnected ""
               , bridge = NotConnected ""
+              , addressPlaceholder = "localhost"
               , graph = Nothing
               , log = LogView.init Time.utc
               , resources = []
@@ -192,8 +194,8 @@ update msg model =
         Connect ->
             case model.falcon of
                 NotConnected "" ->
-                    ( { model | falcon = Connecting "localhost" }
-                    , FC.connect "localhost"
+                    ( { model | falcon = Connecting model.addressPlaceholder }
+                    , FC.connect model.addressPlaceholder
                     )
 
                 _ ->
@@ -436,9 +438,10 @@ nativeReceive model data =
             , Cmd.none
             )
 
-        Ok (Ack [ "version", version ]) ->
+        Ok (Ack [ "version", version, address ]) ->
             ( { model
-                | bridge = Connected { address = "", version = version }
+                | bridge = Connected { address = address, version = version }
+                , addressPlaceholder = address
               }
             , Cmd.none
             )
@@ -733,8 +736,8 @@ connectionStatus model =
         ]
 
 
-addressInput : String -> Element Msg
-addressInput addr =
+addressInput : String -> String -> Element Msg
+addressInput placeholder addr =
     let
         label : Input.Label Msg
         label =
@@ -751,7 +754,7 @@ addressInput addr =
             []
             { label = label
             , onChange = ChangeServerInput
-            , placeholder = Just (Input.placeholder [] (text "localhost"))
+            , placeholder = Just (Input.placeholder [] (text placeholder))
             , text = addr
             }
         , Input.button
@@ -773,7 +776,7 @@ mainApp model =
                 , width fill
                 , height fill
                 ]
-                (addressInput addr)
+                (addressInput model.addressPlaceholder addr)
 
         Connecting _ ->
             el

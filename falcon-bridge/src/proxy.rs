@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::sync;
 
 use futures::StreamExt;
+use gethostname::gethostname;
 use git_version::git_version;
 use log::{debug, error};
 use tokio::sync::mpsc;
@@ -213,6 +214,9 @@ impl Proxy {
                     GIT_VERSION,
                     std::env!("CARGO_PKG_VERSION", "????")
                 ),
+                gethostname()
+                    .into_string()
+                    .unwrap_or(String::from("localhost")),
             ]),
         };
 
