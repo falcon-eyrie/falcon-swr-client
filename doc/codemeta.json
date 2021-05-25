@@ -1,0 +1,37 @@
+{
+  "@context": "https://raw.githubusercontent.com/codemeta/codemeta/master/codemeta.jsonld",
+  "@type": "Code",
+  "author": [
+    {
+      "@id": "https://orcid.org/0000-0002-0020-421X",
+      "@type": "Person",
+      "email": "james.collier@vib.be",
+      "name": "James Collier",
+      "affiliation": "VIB Bioinformatics Core Facility"
+    },
+    {
+      "@id": "https://orcid.org/0000-0002-6046-7863",
+      "@type": "Person",
+      "email": "marine.chaput@nerf.be",
+      "name": "Marine Chaput",
+      "affiliation": "Neuroelectronics Research Flanders"
+    },
+    {
+      "@id": "https://orcid.org/0000-0001-6680-9660",
+      "@type": "Person",
+      "email": "fabian.kloosterman@nerf.be",
+      "name": "Fabian Kloosterman",
+      "affiliation": "Neuroelectronics Research Flanders"
+    }
+  ],
+  "identifier": "",
+  "codeRepository": "https://bitbucket.org/kloostermannerflab/falcon-swr-client/",
+  "datePublished": "2021--",
+  "dateModified": "2021--",
+  "dateCreated": "2021--",
+  "description": "A GUI for Ripple Detection using the Falcon real-time, closed-loop neuroscience software.",
+  "keywords": "Falcon, closed-loop neuroscience, graphics, low-latency, Elm, Rust, WebSocket, ZeroMQ",
+  "license": "GPL-3.0-or-later",
+  "title": "Eyass",
+  "version": "v1.0.0"
+}
