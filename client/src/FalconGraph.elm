@@ -102,17 +102,21 @@ type NodeUi
     | States
 
 
+type alias ProcessorContext =
+    { processor : FP.FalconProcessor
+    , width : Float
+    , height : Float
+    , ui : Maybe NodeUi
+    , isSource : Bool
+    }
+
+
 {-| Used by the graph library to represent a node in the graph
 -}
 type alias Entity =
     Force.Entity
         Int
-        { value :
-            { processor : FP.FalconProcessor
-            , width : Float
-            , height : Float
-            , ui : Maybe NodeUi
-            }
+        { value : ProcessorContext
         }
 
 
@@ -626,11 +630,13 @@ cmdUpdateState graph nodeId stateName =
 nodeLens : Lens FalconNodeContext (Node Entity)
 nodeLens =
     let
-        get a =
-            a.node
+        get : FalconNodeContext -> Node Entity
+        get ctx =
+            ctx.node
 
-        set n a =
-            { a | node = n }
+        set : Node Entity -> FalconNodeContext -> FalconNodeContext
+        set new ctx =
+            { ctx | node = new }
     in
     Lens get set
 
@@ -638,11 +644,13 @@ nodeLens =
 labelLens : Lens (Node Entity) Entity
 labelLens =
     let
-        get a =
-            a.label
+        get : Node Entity -> Entity
+        get node =
+            node.label
 
-        set l a =
-            { a | label = l }
+        set : Entity -> Node Entity -> Node Entity
+        set new node =
+            { node | label = new }
     in
     Lens get set
 
@@ -650,37 +658,37 @@ labelLens =
 processorLens : Lens Entity FP.FalconProcessor
 processorLens =
     let
-        get a =
-            a.value.processor
+        get : ProcessorContext -> FP.FalconProcessor
+        get ctx =
+            ctx.processor
 
-        set n a =
-            let
-                val =
-                    a.value
-
-                newVal =
-                    { val | processor = n }
-            in
-            { a | value = newVal }
+        set : FP.FalconProcessor -> ProcessorContext -> ProcessorContext
+        set new ctx =
+            { ctx | processor = new }
     in
-    Lens get set
+    Lens.compose processorContextLens (Lens get set)
 
 
 uiLens : Lens Entity (Maybe NodeUi)
 uiLens =
     let
+        get ctx =
+            ctx.ui
+
+        set new ctx =
+            { ctx | ui = new }
+    in
+    Lens.compose processorContextLens (Lens get set)
+
+
+processorContextLens : Lens Entity ProcessorContext
+processorContextLens =
+    let
         get entity =
-            entity.value.ui
+            entity.value
 
         set new entity =
-            let
-                val =
-                    entity.value
-
-                newVal =
-                    { val | ui = new }
-            in
-            { entity | value = newVal }
+            { entity | value = new }
     in
     Lens get set
 
@@ -795,6 +803,7 @@ makeGraph ( width, height ) processors connectors =
                         , width = nodeWidth
                         , height = nodeHeight
                         , ui = Nothing
+                        , isSource = False
                         }
                     )
                 |> List.indexedMap Force.entity
@@ -837,11 +846,19 @@ makeGraph ( width, height ) processors connectors =
             , Force.towardsX (List.map (\id -> { node = id, strength = 10, target = width / 2 }) sourceNode)
             , Force.towardsY (List.map (\id -> { node = id, strength = 10, target = height / 10 }) sourceNode)
             ]
+
+        markSource : Entity -> Entity
+        markSource node =
+            if List.member node.id sourceNode then
+                Lens.modify processorContextLens (\ctx -> { ctx | isSource = True }) node
+
+            else
+                node
     in
     Graph.fromNodesAndEdges
         (entities
             |> Force.computeSimulation (Force.simulation forces)
-            |> List.map (\node -> Node node.id node)
+            |> List.map ((\node -> Node node.id node) << markSource)
         )
         edges
 
@@ -1145,6 +1162,10 @@ drawNodeElement graphstatus node =
         width =
             node.label.value.width
 
+        isSource : Bool
+        isSource =
+            node.label.value.isSource
+
         nodeName : String
         nodeName =
             node.label.value.processor.name
@@ -1338,7 +1359,11 @@ drawNodeElement graphstatus node =
             , TypedSvg.Attributes.InPx.rx 3
             , TypedSvg.Attributes.InPx.x left
             , TypedSvg.Attributes.InPx.y top
-            , TypedSvg.Attributes.fill <| Paint <| Color.rgb255 100 150 250
+            , if isSource then
+                TypedSvg.Attributes.fill <| Paint <| Color.rgb255 100 200 150
+
+              else
+                TypedSvg.Attributes.fill <| Paint <| Color.rgb255 100 150 250
             , TypedSvg.Attributes.pointerEvents "none"
             , stroke <| Paint <| Color.black
             , strokeWidth 1
