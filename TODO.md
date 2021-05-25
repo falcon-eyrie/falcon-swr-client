@@ -52,13 +52,19 @@
 - [ ] Add in interactive markers for (filterd | dropped | stimulation) events that can be clicked and zoomed. Maybe in a
       seperate plot. These markers should be filterable.
 - [ ] Display counters for filterd | dropped | stimulation events. Can these be saved (as a file).
-- [ ] JOSS draft paper.
+- [x] JOSS draft paper.
 - [ ] Design the streaming data format to be more flexible and adapt client.
   - (time since exp start, signal, thresh)
   - (abs timestamp, ...)
   - (debug info, ...)
   - (timestamp, ripple detection ignored | filtered | ... )
 - [ ] Tests
+- [ ] Fix immediate validation on options entires for array and object type data
+- [ ] Move "Load local YAML" button to the top of the pane
+- [ ] stimulation-trigger/detection-only-mode checkbox has no effect
+- [ ] ttl-output has no options, should have "port address"
+- [ ] Mark the "States" tab if there are states to change
+- [ ] Purge data from plot after ~1 million data points
 
 ## Nice to have
 - [-] Windows build of the client [WONTFIX; too difficult to cross compile a windows binary with libzmq]
