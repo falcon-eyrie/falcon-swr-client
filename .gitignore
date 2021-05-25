@@ -1,9 +1,14 @@
 # Emacs backup files
 *~
 
-# Client transitive artifacts
+# Client transitive/build artifacts
 TAGS
 client/.cache
+client/.parcel-cache
 client/dist/
 client/elm-stuff/
 client/node_modules/
+
+# Bridge transitive/build artifacts
+falcon-bridge/.cargo
+falcon-bridge/target/
