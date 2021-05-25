@@ -65,6 +65,7 @@
 - [ ] ttl-output has no options, should have "port address"
 - [ ] Mark the "States" tab if there are states to change
 - [ ] Purge data from plot after ~1 million data points
+- [ ] Pretty SVG icons instead of unicode icons
 
 ## Nice to have
 - [-] Windows build of the client [WONTFIX; too difficult to cross compile a windows binary with libzmq]
