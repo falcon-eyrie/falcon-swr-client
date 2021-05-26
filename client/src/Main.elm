@@ -314,8 +314,8 @@ updateWindowDisplay model window =
 guiLoadGraph : Model -> String -> Model
 guiLoadGraph model graphText =
     let
-        updateModel : Result String FG.FalconGraph -> Model
-        updateModel res =
+        changeGraphInModel : Result String FG.FalconGraph -> Model
+        changeGraphInModel res =
             case res of
                 Ok graph ->
                     { model | graph = Just graph }
@@ -329,7 +329,7 @@ guiLoadGraph model graphText =
         loaded =
             FG.loadGraph (toFloat model.graphArea.width) (toFloat model.graphArea.height) graphText
     in
-    updateModel
+    changeGraphInModel
         (case model.graph of
             Nothing ->
                 loaded
@@ -337,6 +337,7 @@ guiLoadGraph model graphText =
             Just oldGraph ->
                 loaded
                     |> Result.andThen (FG.unionGraphs oldGraph)
+                    |> Result.map FG.undirty
                     |> ResultE.orElse loaded
         )
 
@@ -1164,11 +1165,14 @@ keyDecoder =
 
 
 subscriptions : Model -> Sub Msg
-subscriptions _ =
+subscriptions model =
     Sub.batch
         [ FC.receiveMessage Recv
         , onResize WindowResize
         , onKeyUp keyDecoder
+        , Maybe.map FG.subscriptions model.graph
+            |> Maybe.withDefault Sub.none
+            |> Sub.map GraphControl
         ]
 
 

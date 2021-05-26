@@ -1,7 +1,7 @@
 module FalconGraph exposing
     ( FalconGraph, GraphMsg(..), GraphStatus(..)
     , loadGraph, saveGraph
-    , update, status
+    , update, status, subscriptions
     , drawGraph, reset, resize
     , graphStatus, parseGraphState, undirty, unionGraphs
     )
@@ -23,32 +23,40 @@ module FalconGraph exposing
 
 # Changing the graph
 
-@docs update, status
+@docs update, status, subscriptions
 
 
 # Displaying the graph
 
 @docs drawGraph, reset, resize
 
+
+# Dealing with Falcon state machine
+
+@docs graphStatus, parseGraphState, undirty, unionGraphs
+
 -}
 
-import Basics.Extra exposing (uncurry)
+import Basics.Extra exposing (flip, uncurry)
+import Browser.Events
 import Color exposing (Color)
 import Dict exposing (Dict)
 import FalconControl as FC
 import FalconProcessor as FP
 import Force
-import Graph exposing (Edge, Graph, Node, NodeContext)
+import Graph exposing (Edge, Graph, Node, NodeContext, NodeId)
 import Html exposing (Html)
 import Html.Attributes
 import Html.Events exposing (on, onCheck)
 import Html.Events.Extra.Mouse as Mouse
 import Html.Events.Extra.Wheel as Wheel
+import IntDict
 import Json.Decode as Json
 import List.Extra as ListE
 import Math.Vector2 as Crd exposing (Vec2, vec2)
 import Monocle.Lens as Lens exposing (Lens)
 import Path.LowLevel as SvgPath
+import Time
 import TypedSvg
     exposing
         ( defs
@@ -102,12 +110,18 @@ type NodeUi
     | States
 
 
+type NodeMark
+    = Source
+    | Sink
+    | Inner
+
+
 type alias ProcessorContext =
     { processor : FP.FalconProcessor
     , width : Float
     , height : Float
     , ui : Maybe NodeUi
-    , isSource : Bool
+    , mark : NodeMark
     }
 
 
@@ -142,6 +156,7 @@ type ViewElement
 -}
 type alias FalconGraph =
     { graph : GraphImpl -- The graph itself
+    , simulation : Force.State NodeId -- After the graph is built, layout is a simulation.
     , selected : Maybe ViewElement -- Which (if any) node is currently selected
     , viewPort : Vec2 -- The size of the viewport to display the graph in
     , viewPortOffset : Vec2 -- x and y panning of the view on the graph
@@ -174,6 +189,7 @@ type GraphMsg
     | ZoomOut
     | StateChange Int String FP.StateValue
     | OptionsChange Int String FP.OptionValue
+    | Tick Time.Posix
     | ToggleShowOptions Int
     | ToggleShowStates Int
 
@@ -236,19 +252,62 @@ loadGraph width height yaml =
 
                 Yaml.Decoding msg ->
                     "Decoding graph: " ++ msg
+
+        sourceNodeForce : GraphImpl -> ( Force.Force NodeId, Force.Force NodeId )
+        sourceNodeForce g =
+            Graph.nodes g
+                |> List.filter (\node -> node.label.value.mark == Source)
+                |> List.map
+                    (\node ->
+                        ( { node = node.id
+                          , strength = 10
+                          , target = width / 2
+                          }
+                        , { node = node.id
+                          , strength = 1
+                          , target = height / 10
+                          }
+                        )
+                    )
+                |> List.unzip
+                |> Tuple.mapBoth Force.towardsX Force.towardsY
+
+        link : Edge ( FP.FalconConnector, FP.FalconConnector ) -> Link
+        link { from, to } =
+            { source = from
+            , target = to
+            , distance = 50
+            , strength = Just 1
+            }
+
+        simulation : GraphImpl -> Force.State NodeId
+        simulation graph =
+            let
+                ( toX, toY ) =
+                    sourceNodeForce graph
+            in
+            Force.simulation
+                [ Force.customLinks 4 <| List.map link <| Graph.edges graph
+                , Force.center (width / 2) (height / 2)
+                , toX
+                , toY
+                , Force.collision 100 <| List.map .id <| Graph.nodes graph
+                ]
+                |> Force.iterations 30
     in
-    Yaml.fromString (decodeFalconGraph width height) yaml
+    Yaml.fromString decodeFalconGraph yaml
         |> Result.mapError errorMessage
         |> Result.map
             (\graph ->
-                FalconGraph
-                    graph
-                    Nothing
-                    (vec2 width height)
-                    (vec2 0 0)
-                    1.0
-                    NOGRAPH
-                    Nothing
+                { graph = graph
+                , simulation = simulation graph
+                , selected = Nothing
+                , viewPort = vec2 width height
+                , viewPortOffset = vec2 0 0
+                , scale = 1.0
+                , status = NOGRAPH
+                , dirty = Nothing
+                }
             )
 
 
@@ -521,6 +580,18 @@ update msg graph =
             in
             ( { graph | graph = updatedGraph, dirty = dirty }, Cmd.none )
 
+        Tick _ ->
+            let
+                ( newState, entities ) =
+                    Force.tick graph.simulation <| List.map .label <| Graph.nodes graph.graph
+            in
+            ( { graph
+                | graph = List.foldr changeEntity graph.graph entities
+                , simulation = newState
+              }
+            , Cmd.none
+            )
+
         ToggleShowOptions nodeId ->
             ( { graph | graph = Graph.update nodeId (Maybe.map (toggleShowUi Options)) graph.graph }, Cmd.none )
 
@@ -528,6 +599,8 @@ update msg graph =
             ( { graph | graph = Graph.update nodeId (Maybe.map (toggleShowUi States)) graph.graph }, Cmd.none )
 
 
+{-| Update the state of the Falcon state machine
+-}
 graphStatus : GraphStatus -> FalconGraph -> FalconGraph
 graphStatus graphstatus graph =
     { graph | status = graphstatus }
@@ -551,6 +624,12 @@ status info =
         |> Result.mapError showYamlError
 
 
+{-| Update the "Options" and "State" in the "old" graph with the "Options"
+and "State" in the "new" graph.
+
+This preserves the processor context such as location on the screen.
+
+-}
 unionGraphs : FalconGraph -> FalconGraph -> Result String FalconGraph
 unionGraphs oldGraph newGraph =
     let
@@ -585,6 +664,17 @@ unionGraphs oldGraph newGraph =
             Graph.edges oldGraph.graph
                 |> List.map (connectorsToString << .label)
                 |> List.sort
+
+        updateProc : Entity -> Entity -> Entity
+        updateProc old new =
+            Lens.modify processorLens
+                (\proc ->
+                    { proc
+                        | options = Dict.union new.value.processor.options proc.options
+                        , state = Dict.union new.value.processor.state proc.state
+                    }
+                )
+                old
     in
     if newProcs == oldProcs && newConns == oldConns then
         -- Update options and states for each processor
@@ -597,13 +687,14 @@ unionGraphs oldGraph newGraph =
                                 |> Maybe.withDefault node
                         )
                         oldGraph.graph
-                , dirty = Nothing
             }
 
     else
         Err "These graphs are not the same"
 
 
+{-| Remove the dirty graph.
+-}
 undirty : FalconGraph -> FalconGraph
 undirty graph =
     { graph
@@ -612,8 +703,57 @@ undirty graph =
     }
 
 
+{-| Parse a Falcon state machine state string into a `GraphStatus` type.
+-}
+parseGraphState : String -> Result String GraphStatus
+parseGraphState state =
+    case state of
+        "NOGRAPH" ->
+            Ok NOGRAPH
+
+        "CONSTRUCTING" ->
+            Ok CONSTRUCTING
+
+        "PREPARING" ->
+            Ok PREPARING
+
+        "READY" ->
+            Ok READY
+
+        "STARTING" ->
+            Ok STARTING
+
+        "PROCESSING" ->
+            Ok PROCESSING
+
+        "STOPPING" ->
+            Ok STOPPING
+
+        _ ->
+            Err ("Unknown graph state: " ++ state)
+
+
+subscriptions : FalconGraph -> Sub GraphMsg
+subscriptions graph =
+    if Force.isCompleted graph.simulation then
+        Sub.none
+
+    else
+        Browser.Events.onAnimationFrame Tick
+
+
 
 -- HELPERS
+
+
+processorContext : FP.FalconProcessor -> ProcessorContext
+processorContext proc =
+    { processor = proc
+    , width = nodeWidth
+    , height = nodeHeight
+    , ui = Nothing
+    , mark = Inner
+    }
 
 
 cmdUpdateState : GraphImpl -> Int -> String -> Cmd msg
@@ -672,11 +812,13 @@ processorLens =
 uiLens : Lens Entity (Maybe NodeUi)
 uiLens =
     let
-        get ctx =
-            ctx.ui
+        get : ProcessorContext -> Maybe NodeUi
+        get entity =
+            entity.ui
 
-        set new ctx =
-            { ctx | ui = new }
+        set : Maybe NodeUi -> ProcessorContext -> ProcessorContext
+        set new entity =
+            { entity | ui = new }
     in
     Lens.compose processorContextLens (Lens get set)
 
@@ -732,6 +874,16 @@ changeOptions nodeId name value graph =
     Graph.update nodeId (Maybe.map changer) graph
 
 
+changeEntity : Entity -> GraphImpl -> GraphImpl
+changeEntity entity graph =
+    let
+        changer : FalconNodeContext -> FalconNodeContext
+        changer =
+            Lens.modify nodeLens (\node -> { node | label = entity })
+    in
+    Graph.update entity.id (Maybe.map changer) graph
+
+
 toggleShowUi : NodeUi -> FalconNodeContext -> FalconNodeContext
 toggleShowUi ui ctx =
     Lens.modify
@@ -746,20 +898,8 @@ toggleShowUi ui ctx =
         ctx
 
 
-updateProc : Entity -> Entity -> Entity
-updateProc old new =
-    Lens.modify processorLens
-        (\proc ->
-            { proc
-                | options = Dict.union new.value.processor.options proc.options
-                , state = Dict.union new.value.processor.state proc.state
-            }
-        )
-        old
-
-
-makeGraph : ( Float, Float ) -> List FP.FalconProcessor -> List ( FP.FalconConnector, FP.FalconConnector ) -> GraphImpl
-makeGraph ( width, height ) processors connectors =
+makeGraph : List FP.FalconProcessor -> List ( FP.FalconConnector, FP.FalconConnector ) -> GraphImpl
+makeGraph processors connectors =
     let
         checkConnected : ( FP.FalconProcessor, FP.FalconProcessor, ( FP.FalconConnector, FP.FalconConnector ) ) -> Bool
         checkConnected ( p1, p2, ( c1, c2 ) ) =
@@ -778,7 +918,10 @@ makeGraph ( width, height ) processors connectors =
                 processors
                 connectors
                 |> List.filter checkConnected
-                |> List.map (\( p1, p2, cs ) -> ( whereIs p1 processors, whereIs p2 processors, cs ))
+                |> List.map
+                    (\( p1, p2, cs ) ->
+                        ( whereIs p1 processors, whereIs p2 processors, cs )
+                    )
                 |> List.filterMap
                     (\ps ->
                         case ps of
@@ -790,81 +933,39 @@ makeGraph ( width, height ) processors connectors =
                     )
                 |> List.map (\( p1, p2, cs ) -> Edge p1 p2 cs)
 
-        nodes : List Int
+        markNodeContext : FalconNodeContext -> FalconNodeContext
+        markNodeContext ctx =
+            case ( IntDict.isEmpty ctx.incoming, IntDict.isEmpty ctx.outgoing ) of
+                ( True, _ ) ->
+                    Lens.modify
+                        (Lens.compose (Lens.compose nodeLens labelLens) processorContextLens)
+                        (\proc -> { proc | mark = Source })
+                        ctx
+
+                ( _, True ) ->
+                    Lens.modify
+                        (Lens.compose (Lens.compose nodeLens labelLens) processorContextLens)
+                        (\proc -> { proc | mark = Sink })
+                        ctx
+
+                _ ->
+                    ctx
+
+        nodes : List (Node Entity)
         nodes =
-            List.range 0 (List.length processors)
-
-        entities : List Entity
-        entities =
             processors
-                |> List.map
-                    (\processor ->
-                        { processor = processor
-                        , width = nodeWidth
-                        , height = nodeHeight
-                        , ui = Nothing
-                        , isSource = False
-                        }
-                    )
+                |> List.map processorContext
                 |> List.indexedMap Force.entity
-
-        {- Heuristic to try to place the "source" at the top -}
-        sourceNode : List Int
-        sourceNode =
-            (case Graph.fromNodesAndEdges (List.map (\n -> Node n.id n) entities) edges |> Graph.checkAcyclic of
-                Ok acyclic ->
-                    case Graph.topologicalSort acyclic of
-                        [] ->
-                            Err ()
-
-                        x :: _ ->
-                            Ok [ x.node.id ]
-
-                Err _ ->
-                    Err ()
-            )
-                |> Result.withDefault
-                    (List.indexedMap Tuple.pair entities
-                        |> List.filter
-                            (\( _, e ) ->
-                                e.value.processor.name
-                                    == "source"
-                                    || e.value.processor.class
-                                    == "NlxReader"
-                                    || e.value.processor.class
-                                    == "NlxPureReader"
-                            )
-                        |> List.map Tuple.first
-                    )
-
-        forces : List (Force.Force Int)
-        forces =
-            [ Force.customLinks 2 (List.map (\edge -> Link edge.from edge.to 10 (Just 2)) edges)
-            , Force.manyBodyStrength 50 nodes
-            , Force.center (width / 2) (height / 2)
-            , Force.collision nodeWidth nodes
-            , Force.towardsX (List.map (\id -> { node = id, strength = 10, target = width / 2 }) sourceNode)
-            , Force.towardsY (List.map (\id -> { node = id, strength = 10, target = height / 10 }) sourceNode)
-            ]
-
-        markSource : Entity -> Entity
-        markSource node =
-            if List.member node.id sourceNode then
-                Lens.modify processorContextLens (\ctx -> { ctx | isSource = True }) node
-
-            else
-                node
+                |> List.map (\entity -> Node entity.id entity)
+                |> flip Graph.fromNodesAndEdges edges
+                |> Graph.mapContexts markNodeContext
+                |> Graph.nodes
     in
-    Graph.fromNodesAndEdges
-        (entities
-            |> Force.computeSimulation (Force.simulation forces)
-            |> List.map ((\node -> Node node.id node) << markSource)
-        )
-        edges
+    Graph.fromNodesAndEdges nodes edges
 
 
-decodeFalconGraph : Float -> Float -> Yaml.Decoder GraphImpl
-decodeFalconGraph width height =
+decodeFalconGraph : Yaml.Decoder GraphImpl
+decodeFalconGraph =
     let
         attachOptions :
             Dict String (Dict String FP.OptionValue)
@@ -881,7 +982,7 @@ decodeFalconGraph width height =
                 )
                 proc.state
     in
-    Yaml.map4 (\procs conns opts _ -> makeGraph ( width, height ) (List.map (attachOptions opts) procs) conns)
+    Yaml.map4 (\procs conns opts _ -> makeGraph (List.map (attachOptions opts) procs) conns)
         (Yaml.at [ "graph", "processors" ] decodeProcessors)
         (Yaml.at [ "graph", "connections" ] decodeConnections)
         (Yaml.maybe
@@ -1162,10 +1263,6 @@ drawNodeElement graphstatus node =
         width =
             node.label.value.width
 
-        isSource : Bool
-        isSource =
-            node.label.value.isSource
-
         nodeName : String
         nodeName =
             node.label.value.processor.name
@@ -1359,11 +1456,15 @@ drawNodeElement graphstatus node =
             , TypedSvg.Attributes.InPx.rx 3
             , TypedSvg.Attributes.InPx.x left
             , TypedSvg.Attributes.InPx.y top
-            , if isSource then
-                TypedSvg.Attributes.fill <| Paint <| Color.rgb255 100 200 150
+            , case node.label.value.mark of
+                Source ->
+                    TypedSvg.Attributes.fill <| Paint <| Color.rgb255 100 200 150
 
-              else
-                TypedSvg.Attributes.fill <| Paint <| Color.rgb255 100 150 250
+                Sink ->
+                    TypedSvg.Attributes.fill <| Paint <| Color.rgb255 100 100 200
+
+                Inner ->
+                    TypedSvg.Attributes.fill <| Paint <| Color.rgb255 100 150 250
             , TypedSvg.Attributes.pointerEvents "none"
             , stroke <| Paint <| Color.black
             , strokeWidth 1
@@ -1599,47 +1700,9 @@ mouseOffset graph ve =
 
 decodeInfo : Yaml.Decoder FalconInfo
 decodeInfo =
-    let
-        decodeGraphState : String -> Yaml.Decoder GraphStatus
-        decodeGraphState strState =
-            case parseGraphState strState of
-                Ok state ->
-                    Yaml.succeed state
-
-                Err err ->
-                    Yaml.fail err
-    in
     Yaml.map5 FalconInfo
         (Yaml.field "Falcon version" Yaml.string)
         (Yaml.field "run_environment_root" Yaml.string)
         (Yaml.field "resource_root" Yaml.string)
-        (Yaml.field "graph_state" Yaml.string |> Yaml.andThen decodeGraphState)
+        (Yaml.field "graph_state" Yaml.string |> Yaml.andThen (parseGraphState >> Yaml.fromResult))
         (Yaml.field "default_test_flag" Yaml.bool)
-
-
-parseGraphState : String -> Result String GraphStatus
-parseGraphState state =
-    case state of
-        "NOGRAPH" ->
-            Ok NOGRAPH
-
-        "CONSTRUCTING" ->
-            Ok CONSTRUCTING
-
-        "PREPARING" ->
-            Ok PREPARING
-
-        "READY" ->
-            Ok READY
-
-        "STARTING" ->
-            Ok STARTING
-
-        "PROCESSING" ->
-            Ok PROCESSING
-
-        "STOPPING" ->
-            Ok STOPPING
-
-        _ ->
-            Err ("Unknown graph state: " ++ state)
