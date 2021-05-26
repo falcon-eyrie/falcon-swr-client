@@ -56,7 +56,6 @@ import List.Extra as ListE
 import Math.Vector2 as Crd exposing (Vec2, vec2)
 import Monocle.Lens as Lens exposing (Lens)
 import Path.LowLevel as SvgPath
-import Time
 import TypedSvg
     exposing
         ( defs
@@ -189,7 +188,7 @@ type GraphMsg
     | ZoomOut
     | StateChange Int String FP.StateValue
     | OptionsChange Int String FP.OptionValue
-    | Tick Time.Posix
+    | Tick
     | ToggleShowOptions Int
     | ToggleShowStates Int
 
@@ -580,7 +579,7 @@ update msg graph =
             in
             ( { graph | graph = updatedGraph, dirty = dirty }, Cmd.none )
 
-        Tick _ ->
+        Tick ->
             let
                 ( newState, entities ) =
                     Force.tick graph.simulation <| List.map .label <| Graph.nodes graph.graph
@@ -739,7 +738,7 @@ subscriptions graph =
         Sub.none
 
     else
-        Browser.Events.onAnimationFrame Tick
+        Browser.Events.onAnimationFrame (always Tick)
 
 
 
