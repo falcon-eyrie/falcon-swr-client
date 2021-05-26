@@ -343,6 +343,7 @@ pub fn subscribe(client: Arc<RwLock<FalconClient>>, tx: mpsc::Sender<ProxyMessag
                                 .map(|message| tx.blocking_send(ProxyMessage::Log(message)));
                             if let Err(e) = res {
                                 error!("Failed to send logs: #{:?}", e);
+                                break;
                             }
                         }
 
@@ -354,11 +355,12 @@ pub fn subscribe(client: Arc<RwLock<FalconClient>>, tx: mpsc::Sender<ProxyMessag
                                 .map(FalconSignal::from)
                                 .collect();
                             debug!("Received {} events.", events.len());
-                            if let Err(e) = tx.blocking_send(ProxyMessage::Events(FalconEvents {
+                            if let Err(_) = tx.blocking_send(ProxyMessage::Events(FalconEvents {
                                 target: String::from("main"),
                                 events,
                             })) {
-                                error!("Failed to send events: #{:?}", e);
+                                error!("Failed to send events");
+                                break;
                             }
                         }
                     }
