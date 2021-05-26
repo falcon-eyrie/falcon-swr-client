@@ -43,6 +43,7 @@ type alias Log =
     { filter : List LogLevel
     , timezone : Time.Zone
     , messages : List LogMessage
+    , maxMessages : Int
     }
 
 
@@ -103,10 +104,17 @@ decode =
 
 
 {-| TEA: Initialise the model type
+
+Initialise with the timezone of log messages and the maximum number to display
+
 -}
-init : Time.Zone -> Log
-init tz =
-    Log [ DEBUG, INFO, STATE, EVENT, UPDATE, WARNING, ERROR, FATAL ] tz []
+init : Time.Zone -> Int -> Log
+init tz max =
+    { filter = [ DEBUG, INFO, STATE, EVENT, UPDATE, WARNING, ERROR, FATAL ]
+    , timezone = tz
+    , messages = []
+    , maxMessages = max
+    }
 
 
 {-| TEA: update the model type
@@ -115,7 +123,15 @@ update : Msg -> Log -> Log
 update msg log =
     case msg of
         NewLogMessage message ->
-            { log | messages = message :: log.messages }
+            let
+                messages =
+                    if List.length log.messages >= log.maxMessages then
+                        message :: List.take (log.maxMessages - 1) log.messages
+
+                    else
+                        message :: log.messages
+            in
+            { log | messages = messages }
 
         LogFilterToggle filter ->
             if List.member filter log.filter then
