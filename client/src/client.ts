@@ -107,6 +107,7 @@ const heartbeat = (connection: ClientConnection): void => {
 
     connection.pingTimeout = setTimeout(() => {
         console.error('[HEARTBEAT] waited too long: closing the socket');
+        errorMessage('Waited too long for heartbeat.', false);
         connection.socket.close();
     }, FALCON_BRIDGE_HEARTBEAT_TIMEOUT);
 };

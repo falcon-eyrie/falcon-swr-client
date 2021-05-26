@@ -85,11 +85,11 @@ class EventPlot extends HTMLElement {
                 };
             });
 
-            if (this.chart.options.series[0].data.length > 1_000_000) {
+            if (this.chart.options.series[0].data.length > 500_000) {
                 this.chart.dispose();
                 this.chart = this.createChart(
-                    this.chart.options.series[0].data.slice(800_000),
-                    this.chart.options.series[1].data.slice(800_000),
+                    this.chart.options.series[0].data.slice(300_000),
+                    this.chart.options.series[1].data.slice(300_000),
                 );
             }
 
