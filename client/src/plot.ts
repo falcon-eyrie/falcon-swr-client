@@ -1,7 +1,7 @@
 /**
  * A [Custom](https://developer.mozilla.org/en-US/docs/Web/Web_Components)
  * [Element](https://html.spec.whatwg.org/multipage/custom-elements.html)
- * wrapping a [chart.js](https://www.chartjs.org/ ) HTMLCanvas chart.
+ * wrapping a [TimeChart](https://huww98.github.io/TimeChart/) HTMLCanvas chart.
  *
  * Plots `FalconSignal` data where `timestamp` is the x-axis, `signal` and
  * `threshold` channels are displayed on the y-axis.
@@ -85,6 +85,14 @@ class EventPlot extends HTMLElement {
                 };
             });
 
+            if (this.chart.options.series[0].data.length > 1_000_000) {
+                this.chart.dispose();
+                this.chart = this.createChart(
+                    this.chart.options.series[0].data.slice(800_000),
+                    this.chart.options.series[1].data.slice(800_000),
+                );
+            }
+
             Array.prototype.push.apply(this.chart.options.series[0].data, stats);
             Array.prototype.push.apply(this.chart.options.series[1].data, thresholds);
             console.log(`Now plotting ${this.chart.options.series[0].data.length} data points.`);
@@ -102,12 +110,12 @@ class EventPlot extends HTMLElement {
         console.log(`Registered plot: ${this.name}`);
     }
 
-    createChart(): TimeChart {
+    createChart(stats?: [{ x: number; y: number }], thresholds?: [{ x: number; y: number }]): TimeChart {
         return new TimeChart(this.container, {
             realTime: true,
             series: [
-                { name: 'Statistics', color: 'darkGreen', data: [] },
-                { name: 'Threshold', color: 'red', data: [] },
+                { name: 'Statistics', color: 'darkGreen', data: stats || [] },
+                { name: 'Threshold', color: 'red', data: thresholds || [] },
             ],
             zoom: {
                 x: {
