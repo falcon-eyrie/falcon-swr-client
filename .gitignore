@@ -12,3 +12,7 @@ client/node_modules/
 # Bridge transitive/build artifacts
 falcon-bridge/.cargo
 falcon-bridge/target/
+
+# General build artifacts
+bridge-docs.txz
+falcon-swr-client
