@@ -897,9 +897,7 @@ displayResource model =
                             , spacing 5
                             , Font.color (rgb255 0 0 255)
                             ]
-                            (List.map clickableResource model.resources
-                                ++ [ fileSelect ]
-                            )
+                            ([ fileSelect ] ++ List.map clickableResource model.resources)
 
                     Just graph ->
                         column
@@ -1011,7 +1009,7 @@ inputButton buttonLabel onPress =
 
 fileSelect : Element Msg
 fileSelect =
-    el [ centerX, centerY ] <|
+    el [ centerX ] <|
         inputButton "Load graph from file" YamlRequested
 
 
