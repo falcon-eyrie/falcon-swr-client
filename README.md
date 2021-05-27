@@ -101,3 +101,6 @@ will display data in the plot.
 This project is licensed under the [GPLv3 or later](https://www.gnu.org/licenses/gpl-3.0.en.html), see [LICENSE](./LICENSE).
 
 You might find exploring the [architecture](doc/architecture.md) document useful to get started.
+
+When you start the GUI in a browser, messages received can be printed to the console if you change the address to include a `debug` flag.
+For example, `http://localhost:51966/?debug`. Now you can open the browser developer tools console and view messages received.
