@@ -351,6 +351,7 @@ drawGraph viewHeight graph =
                 Just ( id, node ) ->
                     List.filter (\n -> n.id /= id) (Graph.nodes graph.graph) ++ [ node ]
 
+        -- The "pointy" part of node connectors
         arrowHead : List SvgPath.SubPath
         arrowHead =
             [ { moveto = SvgPath.MoveTo SvgPath.Relative ( 0, 0 )
@@ -361,6 +362,7 @@ drawGraph viewHeight graph =
               }
             ]
 
+        -- The background grid for the graph display
         grid : List SvgPath.SubPath
         grid =
             [ { moveto = SvgPath.MoveTo SvgPath.Absolute ( 0, 0 )
@@ -1288,10 +1290,10 @@ drawNodeElement graphstatus node =
                     50
 
                 FP.OptionList l ->
-                    List.sum (List.map optionHeight l)
+                    50
 
                 FP.OptionMap m ->
-                    List.sum (List.map optionHeight (Dict.values m))
+                    50
 
         height : Float
         height =
