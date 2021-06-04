@@ -6,36 +6,25 @@ use std::convert::TryFrom;
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-
+extern crate flatbuffers;
+ 
+#[allow(dead_code, unused_imports)]
+#[path = "datatype_generated.rs"]
+mod datatype_generated;
+pub use datatype_generated::RootMsg; 
+pub use datatype_generated::DataType;
 /// Ripple event data from Falcon.
 #[derive(Debug, Serialize, Clone, Default)]
 #[repr(C)]
 pub struct FalconSignal {
     /// Offset in microseconds since the beginning of the experiment.
     timestamp: u64,
-
     signal: f64,
-    threshold: f64,
+    threshold: f64
+    // Add different info type from the new format
 }
 
-impl From<&[u8]> for FalconSignal {
-    fn from(bytes: &[u8]) -> Self {
-        let mut timestamp: [u8; 8] = Default::default();
-        timestamp.copy_from_slice(&bytes[0..8]);
 
-        let mut sig: [u8; 8] = Default::default();
-        sig.copy_from_slice(&bytes[8..16]);
-
-        let mut nal: [u8; 8] = Default::default();
-        nal.copy_from_slice(&bytes[16..24]);
-
-        FalconSignal {
-            timestamp: u64::from_le_bytes(timestamp),
-            signal: f64::from_le_bytes(sig),
-            threshold: f64::from_le_bytes(nal),
-        }
-    }
-}
 
 /// A Falcon log message.
 #[derive(Debug, Clone, Serialize)]
@@ -78,6 +67,52 @@ pub struct FalconEvents {
     /// The collection of events.
     pub events: Vec<FalconSignal>,
 }
+
+impl From<&[u8]> for FalconEvents{
+    fn from(bytes: &[u8]) -> Self {
+    
+    
+        // Insert here flatbuffers deserialization
+        let data =  datatype_generated::root_as_root_msg(*&bytes).expect("Unable to read the buffer");
+        let ts = data.timestamp();
+        let channel = data.channels().unwrap().get(0);
+        
+        let events = match channel.data_as_float_64series() {
+            None => panic!("Not a format understood yet "),
+            Some(data_as_f64_series) => {
+                
+                let sign = data_as_f64_series.array().unwrap();
+                let ts = data_as_f64_series.time().unwrap();
+                
+                println!("Received {} events.", ts.len());
+                let mut n = 0;
+                let mut ev:Vec<FalconSignal> = Vec::new();
+                
+                while(n < ts.len()){
+                
+                    
+                    ev.push(FalconSignal {
+                        timestamp: ts.get(n),
+                        signal: sign.get(n),
+                        threshold : sign.get(n+1)
+                        // Add different info type from the new format
+                    });
+                    n=n+2;
+               }
+               ev
+            },
+        };
+        
+        FalconEvents {
+        target:  String::from("main"),
+        events: events,
+        }
+      
+        
+    }
+    
+}
+
 
 /// Messages that are not intended to be forwarded to Falcon but
 /// are used to control the behaviour of this proxy application.

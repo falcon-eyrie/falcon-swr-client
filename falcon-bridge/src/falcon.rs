@@ -31,6 +31,7 @@ use uuid::Uuid;
 use crate::error::{Error, Result};
 use crate::model::{FalconEvents, FalconLog, FalconSignal, ProxyMessage};
 
+
 const REQ_POLL_TIMEOUT: i64 = 5000; // ms
 const SUB_POLL_TIMEOUT: i64 = 150; // ms
 const SLEEP_TIMEOUT: u64 = 150; // ms
@@ -349,18 +350,10 @@ pub fn subscribe(client: Arc<RwLock<FalconClient>>, tx: mpsc::Sender<ProxyMessag
 
                         if poll_items[1].is_readable() {
                             ev.recv(&mut msg, 0).unwrap();
-                            let events: Vec<FalconSignal> = (*msg)
-                                .to_vec()
-                                .chunks_exact(std::mem::size_of::<FalconSignal>())
-                                .map(FalconSignal::from)
-                                .collect();
-                            debug!("Received {} events.", events.len());
-                            if let Err(_) = tx.blocking_send(ProxyMessage::Events(FalconEvents {
-                                target: String::from("main"),
-                                events,
-                            })) {
+                            if let Err(_) = tx.blocking_send(ProxyMessage::Events(FalconEvents::from(&*msg))) {
                                 error!("Failed to send events");
                                 break;
+
                             }
                         }
                     }
