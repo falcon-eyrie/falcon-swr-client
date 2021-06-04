@@ -29,7 +29,7 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use crate::error::{Error, Result};
-use crate::model::{FalconEvents, FalconLog, FalconSignal, ProxyMessage};
+use crate::model::{FalconEvents, FalconLog, ProxyMessage};
 
 
 const REQ_POLL_TIMEOUT: i64 = 5000; // ms

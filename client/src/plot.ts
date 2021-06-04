@@ -74,14 +74,14 @@ class EventPlot extends HTMLElement {
         if (this.chart) {
             const stats = toadd.map((event: FalconSignal) => {
                 return {
-                    x: event.timestamp / 1000,
-                    y: event.signal,
+                    x: event.subdata.timestamp / 1000,
+                    y: event.subdata.signal[0],
                 };
             });
             const thresholds = toadd.map((event: FalconSignal) => {
                 return {
-                    x: event.timestamp / 1000,
-                    y: event.threshold,
+                    x: event.subdata.timestamp / 1000,
+                    y: event.subdata.signal[1],
                 };
             });
 

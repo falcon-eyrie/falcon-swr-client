@@ -13,9 +13,13 @@
 import { FALCON_BRIDGE_HEARTBEAT, FALCON_BRIDGE_HEARTBEAT_TIMEOUT } from './constants';
 
 export type FalconSignal = {
-    timestamp: number;
-    signal: number;
-    threshold: number;
+    subcategory: String;
+    subdata: 
+            {    
+            timestamp: number;
+            signal: Array<number>;
+            target: String;
+            }
 };
 
 export type FalconEvents = {
@@ -24,13 +28,13 @@ export type FalconEvents = {
 };
 
 const isFalconSignal = (data: unknown): data is FalconSignal => {
+    console.log(`[ERROR] try to recognized`);
     return (
-        (data as FalconSignal).timestamp !== undefined &&
-        (data as FalconSignal).signal !== undefined &&
-        (data as FalconSignal).threshold !== undefined &&
-        typeof (data as FalconSignal).timestamp === 'number' &&
-        typeof (data as FalconSignal).signal === 'number' &&
-        typeof (data as FalconSignal).threshold === 'number'
+        (data as FalconSignal).subcategory !== undefined &&
+        (data as FalconSignal).subdata!== undefined &&
+        (data as FalconSignal).subdata.timestamp !== undefined &&
+        (data as FalconSignal).subdata.signal !== undefined &&
+        typeof (data as FalconSignal).subdata.timestamp === 'number'
     );
 };
 
