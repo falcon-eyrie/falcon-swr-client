@@ -2,7 +2,7 @@
 //! This module defines shared data structures.
 
 use std::convert::TryFrom;
-
+use log::{debug};
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -13,33 +13,39 @@ extern crate flatbuffers;
 mod datatype_generated;
 pub use datatype_generated::RootMsg; 
 pub use datatype_generated::DataType;
-/// Ripple event data from Falcon.
+
+/// Equivalent of the multichanneldata type in Falcon
 #[derive(Debug, Serialize, Clone, Default)]
 #[repr(C)]
 pub struct FalconSeries {
+    // Equivalent of the hardware timestamp in Falcon
     timestamp: u64,
-    target: String,
+    
+    // Can read any multichanneldata type but will be used
+    // for this specific configuration:
+    // Stats + threshold samples from the ripple detector in Falcon
     signal: Vec<f64>,
 }
 
-/// Ripple event data from Falcon.
+/// Equivalent of the event type in Falcon
 #[derive(Debug, Serialize, Clone, Default)]
 #[repr(C)]
 pub struct FalconTTLEvent {
+    // Equivalent of the hardware timestamp in Falcon
     timestamp: u64,
-    target: String,
+    
+    // Name of the event
     name: String,
 }
 
 #[derive(Debug, Serialize, Clone)]
 #[repr(C)]
-#[serde(tag = "subcategory", content = "subdata")]
+#[serde(tag = "category")]
 pub enum FalconSignal {
    #[serde(rename = "events")]
    Event(FalconTTLEvent),
     #[serde(rename = "series")]
    Series(FalconSeries),
-
 }
 /// A Falcon log message.
 #[derive(Debug, Clone, Serialize)]
@@ -78,6 +84,8 @@ pub struct FalconEvents {
     /// The client supplied name for where these events
     /// should be directed.
     pub target: String,
+    
+    pub processor: String,
 
     /// The collection of events.
     pub events: Vec<FalconSignal>,
@@ -90,6 +98,7 @@ impl From<&[u8]> for FalconEvents{
         // Insert here flatbuffers deserialization
         let data =  datatype_generated::root_as_root_msg(*&bytes).expect("Unable to read the buffer");
         let channel = data.channels().unwrap().get(0);
+        let processor_name = data.source().unwrap().processor().unwrap();
         
         let events = match channel.data_type() {
              datatype_generated::DataType::Float64Series => {
@@ -97,26 +106,24 @@ impl From<&[u8]> for FalconEvents{
                 let sign = channel.data_as_float_64series().unwrap().array().unwrap();
                 let ts = channel.data_as_float_64series().unwrap().time().unwrap();
                 let shape = channel.data_as_float_64series().unwrap().shape().unwrap();
-                println!("Received {} events.", shape.get(0));
-                let mut n = 0;
+                debug!("Received {} events.", shape.get(0));
+                let mut idx = 0;
                 let mut ev:Vec<FalconSignal> = Vec::new();
                 
                 
-                while n < ts.len() { 
-                   let mut s: Vec<f64> = Vec::new();
+                while idx < ts.len() { 
+                   let mut reshape_signal: Vec<f64> = Vec::new();
                    
                    for i in 0..=shape.get(1){
-                    s.push(sign.get(n+ usize::try_from(i).unwrap()));
+                    reshape_signal.push(sign.get(idx + usize::try_from(i).unwrap()));
                    }
                    
                     ev.push(FalconSignal::Series(
                         FalconSeries {
-                        timestamp: ts.get(n),
-                        signal: s,
-                        target: String::from("hippocampus"),
-                        // Add different info type from the new format
+                        timestamp: ts.get(idx),
+                        signal: reshape_signal,
                     }));
-                    n=n+ usize::try_from(shape.get(1)).unwrap();
+                    idx = idx + usize::try_from(shape.get(1)).unwrap();
                }
                ev
             },
@@ -124,14 +131,13 @@ impl From<&[u8]> for FalconEvents{
                 
                 let sign = channel.data_as_float_64value().unwrap().value();
                 let ts = channel.data_as_float_64value().unwrap().time();
-                println!("Received 1 events.");
+                debug!("Received 1 event.");
 
                 let mut ev:Vec<FalconSignal> = Vec::new();
                 ev.push(FalconSignal::Series(
                         FalconSeries {
                             timestamp: ts,
                             signal: [sign].to_vec(),
-                            target: String::from("hippocampus"),
                     }));
                ev
             },
@@ -140,14 +146,13 @@ impl From<&[u8]> for FalconEvents{
                 
                 let sign = channel.data_as_float_64value().unwrap().value();
                 let ts = channel.data_as_float_64value().unwrap().time();
-                println!("Received 1 events.");
+                debug!("Received 1 event.");
 
                 let mut ev:Vec<FalconSignal> = Vec::new();
                 ev.push(FalconSignal::Series(
                       FalconSeries {
                         timestamp: ts,
                         signal: [sign as f64].to_vec(),
-                        target: String::from("hippocampus"),
                     }));
                ev
             },
@@ -156,7 +161,7 @@ impl From<&[u8]> for FalconEvents{
                 let sign = channel.data_as_float_64series().unwrap().array().unwrap();
                 let ts = channel.data_as_float_64series().unwrap().time().unwrap();
                 let shape = channel.data_as_float_64series().unwrap().shape().unwrap();
-                println!("Received {} events.", shape.get(0));
+                debug!("Received {} events.", shape.get(0));
                 let mut n = 0;
                 let mut ev:Vec<FalconSignal> = Vec::new();
                 
@@ -172,7 +177,6 @@ impl From<&[u8]> for FalconEvents{
                        FalconSeries {
                         timestamp: ts.get(n),
                         signal: s,
-                        target: String::from("hippocampus"),
                     }));
                     n=n+ usize::try_from(shape.get(1)).unwrap();
                }
@@ -185,8 +189,6 @@ impl From<&[u8]> for FalconEvents{
                 ev.push(FalconSignal::Event(FalconTTLEvent {
                         timestamp: ts,
                         name: name.to_string(),
-                        target: String::from("hippocampus"),
-                        // Add different info type from the new format
                     }));
                ev
                 
@@ -198,8 +200,9 @@ impl From<&[u8]> for FalconEvents{
         };
         
         FalconEvents {
-        target:  String::from("main"),
-        events: events,
+            target:  String::from("main"),
+            processor: processor_name.to_string(),
+            events: events,
         }
       
         

@@ -20,19 +20,26 @@ export const chartdata: { [key: string]: EventPlot } = {};
  * See: https://developer.mozilla.org/en-US/docs/Web/Web_Components/Using_custom_elements
  */
 class EventPlot extends HTMLElement {
-    chart: TimeChart | undefined = undefined;
+    chart_hippo: TimeChart | undefined = undefined;
+    chart_cortex: TimeChart | undefined = undefined;
     name = '';
     readonly shadow: ShadowRoot;
-    readonly container: HTMLDivElement;
+    readonly container1: HTMLDivElement;
+    readonly container2: HTMLDivElement;
 
     constructor() {
         super();
 
         this.shadow = this.attachShadow({ mode: 'open' });
-        this.container = document.createElement('div');
-        this.container.style.width = '100%';
-        this.container.style.height = '100%';
-        this.shadow.appendChild(this.container);
+        this.container1 = document.createElement('div');
+        this.container1.style.width = '100%';
+        this.container1.style.height = '50%';
+        
+        this.container2 = document.createElement('div');
+        this.container2.style.width = '100%';
+        this.container2.style.height = '50%';
+        this.shadow.appendChild(this.container1);
+        this.shadow.appendChild(this.container2);
     }
 
     /**
@@ -49,73 +56,126 @@ class EventPlot extends HTMLElement {
      */
     resize(): void {
         setTimeout(() => {
-            this.chart?.onResize();
+            this.chart_hippo?.onResize();
+            this.chart_cortex?.onResize();
         }, 500);
     }
 
     /** Remove all data in the chart. Clear the display. */
     clear(): void {
-        if (this.chart) {
-            this.chart.dispose();
-            this.chart = this.createChart();
+        if (this.chart_hippo) {
+            this.chart_hippo.dispose();
+            this.chart_hippo = this.createChart_hippo();
+        }
+        if (this.chart_cortex) {
+            this.chart_cortex.dispose();
+            this.chart_cortex = this.createChart_cortex();
         }
     }
 
     /** Follow incoming data in real time. */
     reset(): void {
-        if (this.chart) {
-            this.chart.options.realTime = true;
-            this.chart.update();
+        if (this.chart_hippo) {
+            this.chart_hippo.options.realTime = true;
+            this.chart_hippo.update();
+        }
+        if (this.chart_cortex) {
+            this.chart_cortex.options.realTime = true;
+            this.chart_cortex.update();
         }
     }
 
     /** Add data to the plot. */
-    pushData(toadd: FalconSignal[]): void {
-        if (this.chart) {
+    pushData(toadd: FalconSignal[], type_graph: String): void {
             const stats = toadd.map((event: FalconSignal) => {
                 return {
-                    x: event.subdata.timestamp / 1000,
-                    y: event.subdata.signal[0],
+                    x: event.timestamp / 1000,
+                    y: event.signal[0],
                 };
             });
             const thresholds = toadd.map((event: FalconSignal) => {
                 return {
-                    x: event.subdata.timestamp / 1000,
-                    y: event.subdata.signal[1],
+                    x: event.timestamp / 1000,
+                    y: event.signal[1],
                 };
             });
+            
+            
 
-            if (this.chart.options.series[0].data.length > 500_000) {
-                this.chart.dispose();
-                this.chart = this.createChart(
-                    this.chart.options.series[0].data.slice(300_000),
-                    this.chart.options.series[1].data.slice(300_000),
-                );
+            if(this.chart_hippo && type_graph == "HIPPOCAMPUS_detector"){
+                if (this.chart_hippo.options.series[0].data.length > 500_000) {
+                    this.chart_hippo.dispose();
+                    this.chart_hippo = this.createChart_hippo(
+                        this.chart_hippo.options.series[0].data.slice(300_000),
+                        this.chart_hippo.options.series[1].data.slice(300_000),
+                    );
+                }
+
+                Array.prototype.push.apply(this.chart_hippo.options.series[0].data, stats);
+                Array.prototype.push.apply(this.chart_hippo.options.series[1].data, thresholds);
+                console.log(`Now plotting ${this.chart_hippo.options.series[0].data.length} data points.`);
+
+                this.chart_hippo.update();
             }
+            
+            if (this.chart_cortex && type_graph == "CORTEX_detector"){
+                if (this.chart_cortex.options.series[0].data.length > 500_000) {
+                    this.chart_cortex.dispose();
+                    this.chart_cortex = this.createChart_hippo(
+                        this.chart_cortex.options.series[0].data.slice(300_000),
+                        this.chart_cortex.options.series[1].data.slice(300_000),
+                    );
+                }
 
-            Array.prototype.push.apply(this.chart.options.series[0].data, stats);
-            Array.prototype.push.apply(this.chart.options.series[1].data, thresholds);
-            console.log(`Now plotting ${this.chart.options.series[0].data.length} data points.`);
+                Array.prototype.push.apply(this.chart_cortex.options.series[0].data, stats);
+                Array.prototype.push.apply(this.chart_cortex.options.series[1].data, thresholds);
+                console.log(`Now plotting ${this.chart_cortex.options.series[0].data.length} data points.`);
 
-            this.chart.update();
+                this.chart_cortex.update();
+                
         }
     }
 
+    
     // Called when this custom element is inserted into the DOM.
     connectedCallback() {
-        this.chart = this.createChart();
-
+        this.chart_hippo = this.createChart_hippo();
+        this.chart_cortex = this.createChart_cortex();
         this.name = this.getAttribute('name') || '';
         chartdata[this.name] = this;
         console.log(`Registered plot: ${this.name}`);
     }
 
-    createChart(stats?: [{ x: number; y: number }], thresholds?: [{ x: number; y: number }]): TimeChart {
-        return new TimeChart(this.container, {
+    createChart_hippo(stats?: [{ x: number; y: number }], thresholds?: [{ x: number; y: number }]): TimeChart {
+        return new TimeChart(this.container1, {
             realTime: true,
             series: [
-                { name: 'Statistics', color: 'darkGreen', data: stats || [] },
-                { name: 'Threshold', color: 'red', data: thresholds || [] },
+                { name: 'Statistics output for the hippocampus part', color: 'darkGreen', data: stats || [] },
+                { name: 'Threshold output for the hippocampus part', color: 'red', data: thresholds || [] },
+            ],
+            zoom: {
+                x: {
+                    autoRange: true,
+                    minDomainExtent: 10,
+                },
+                y: {
+                    autoRange: true,
+                },
+            },
+            xRange: {
+                min: 0,
+                max: 10000,
+            },
+            xScaleType: scaleUtc,
+        });
+    }
+    
+    createChart_cortex(stats?: [{ x: number; y: number }], thresholds?: [{ x: number; y: number }]): TimeChart {
+        return new TimeChart(this.container2, {
+            realTime: true,
+            series: [
+                { name: 'Statistics output for the cortex part', color: 'darkGreen', data: stats || [] },
+                { name: 'Threshold output for the cortex part', color: 'red', data: thresholds || [] },
             ],
             zoom: {
                 x: {

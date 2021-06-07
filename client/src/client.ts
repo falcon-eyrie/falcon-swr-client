@@ -14,35 +14,35 @@ import { FALCON_BRIDGE_HEARTBEAT, FALCON_BRIDGE_HEARTBEAT_TIMEOUT } from './cons
 
 export type FalconSignal = {
     subcategory: String;
-    subdata: 
-            {    
-            timestamp: number;
-            signal: Array<number>;
-            target: String;
-            }
+    timestamp: number;
+    signal: Array<number>;
+
 };
 
 export type FalconEvents = {
     target: string;
+    processor: string;
     events: Array<FalconSignal>;
+    
 };
 
 const isFalconSignal = (data: unknown): data is FalconSignal => {
     console.log(`[ERROR] try to recognized`);
     return (
-        (data as FalconSignal).subcategory !== undefined &&
-        (data as FalconSignal).subdata!== undefined &&
-        (data as FalconSignal).subdata.timestamp !== undefined &&
-        (data as FalconSignal).subdata.signal !== undefined &&
-        typeof (data as FalconSignal).subdata.timestamp === 'number'
+        (data as FalconSignal).category !== undefined &&
+        (data as FalconSignal).timestamp !== undefined &&
+        (data as FalconSignal).signal !== undefined &&
+        typeof (data as FalconSignal).timestamp === 'number'
     );
 };
 
 export const isFalconEvents = (data: unknown): data is FalconEvents => {
     return (
         (data as FalconEvents).target !== undefined &&
+        (data as FalconEvents).processor !== undefined &&
         (data as FalconEvents).events !== undefined &&
         typeof (data as FalconEvents).target === 'string' &&
+        typeof (data as FalconEvents).processor === 'string' &&
         (data as FalconEvents).events.every(isFalconSignal)
     );
 };
