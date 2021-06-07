@@ -10,7 +10,7 @@
 import TimeChart from 'timechart';
 import { scaleUtc } from 'd3-scale';
 
-import { FalconSignal } from './client';
+import { FalconSignal, FalconEvent } from './client';
 
 /** Mapping of chart names to plots. */
 export const chartdata: { [key: string]: EventPlot } = {};
@@ -86,7 +86,7 @@ class EventPlot extends HTMLElement {
     }
 
     /** Add data to the plot. */
-    pushData(toadd: FalconSignal[], type_graph: String): void {
+    pushData(toadd: FalconSerial[], type_graph: String): void {
             const stats = toadd.map((event: FalconSignal) => {
                 return {
                     x: event.timestamp / 1000,
@@ -134,6 +134,26 @@ class EventPlot extends HTMLElement {
                 this.chart_cortex.update();
                 
         }
+    }
+    
+    pushEventData(toadd: FalconEvent[], type_graph: String): void {
+        console.log(`Now plotting ${toadd[0].name} from processor: ${type_graph}`);
+        
+        // if toadd[0].name == ripple && processor == HIPPOCAMPUS_detector: add a detected ripple on the cortex graph -- red (all detected ripple)
+        // if toadd[0].name == ripple && processor == CORTEX_detector : add a detected ripple on the cortex graph     -- red (all detected ripple)
+        
+        // if toadd[0].name == r && processor == stimulation_trigger : add a ripple event on the hippocampus graph    -- yellow   (keeped ripple)
+        // if toadd[0].name == d && processor == stimulation_trigger : add a stimulation event on the hippocampus graph -- blue  (stimulation)
+        // if toadd[0].name == o && processor == stimulation_trigger : add a stimulation + ripple event on the hippocampus graph -- green (keeped ripple + stimulation
+        
+        // green or yellow are on top of red marker, remove red marker
+        
+        
+        // Counter to display : 
+        // Ripple detected : (red - (green + blue)) 
+        // Delayed stimulation : (blue)
+        // Ontime stimulation : (green)
+        
     }
 
     

@@ -13,37 +13,54 @@
 import { FALCON_BRIDGE_HEARTBEAT, FALCON_BRIDGE_HEARTBEAT_TIMEOUT } from './constants';
 
 export type FalconSignal = {
-    subcategory: String;
+    category: String;
     timestamp: number;
     signal: Array<number>;
 
 };
 
-export type FalconEvents = {
+export type FalconEvent = {
+    category: String;
+    timestamp: number;
+    name: string;
+
+};
+
+export type FalconData = {
     target: string;
     processor: string;
     events: Array<FalconSignal>;
     
 };
 
-const isFalconSignal = (data: unknown): data is FalconSignal => {
-    console.log(`[ERROR] try to recognized`);
+export const isFalconSignal= (data: unknown): data is FalconSignal => {
     return (
         (data as FalconSignal).category !== undefined &&
         (data as FalconSignal).timestamp !== undefined &&
         (data as FalconSignal).signal !== undefined &&
+        (data as FalconSignal).category == 'series' &&
         typeof (data as FalconSignal).timestamp === 'number'
     );
 };
 
-export const isFalconEvents = (data: unknown): data is FalconEvents => {
+export const isFalconEvent = (data: unknown): data is FalconEvent => {
     return (
-        (data as FalconEvents).target !== undefined &&
-        (data as FalconEvents).processor !== undefined &&
-        (data as FalconEvents).events !== undefined &&
-        typeof (data as FalconEvents).target === 'string' &&
-        typeof (data as FalconEvents).processor === 'string' &&
-        (data as FalconEvents).events.every(isFalconSignal)
+        (data as FalconEvent).category !== undefined &&
+        (data as FalconEvent).timestamp !== undefined &&
+        (data as FalconEvent).name !== undefined &&
+        (data as FalconEvent).category == 'events' &&
+        typeof (data as FalconEvent).timestamp === 'number' &&
+        typeof (data as FalconEvent).name === 'string'
+    );
+};
+
+export const isFalconData = (data: unknown): data is FalconData => {
+    return (
+        (data as FalconData).target !== undefined &&
+        (data as FalconData).processor !== undefined &&
+        (data as FalconData).events !== undefined &&
+        typeof (data as FalconData).target === 'string' &&
+        typeof (data as FalconData).processor === 'string' 
     );
 };
 

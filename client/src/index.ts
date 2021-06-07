@@ -56,20 +56,21 @@ const messages: Client.MessageHandler = (message: Client.FalconMessage): void =>
             break;
 
         case 'events':
-            if (Client.isFalconEvents(message?.data)) {
+            if (Client.isFalconData(message?.data) && message.data.target in chartdata ) {
                 switch (message.data.events[0].category) {
                     case 'series':
-                    
-                            if (message.data.target in chartdata) {
-                                chartdata[message.data.target].pushData(message.data.events, message.data.processor);
-                            } else {
-                                console.log(`[ERROR] unknown message target: ${message.data.target}`);
-                            }
+                        if(message.data.events.every(Client.isFalconSignal)){
+                            chartdata[message.data.target].pushData(message.data.events, message.data.processor);
+                        }
                         break;
                     case 'events':
-                                console.log(`[ERROR] category not yet implemented: ${message.data.events[0].category}`);
+                        if(message.data.events.every(Client.isFalconEvent)){
+                            chartdata[message.data.target].pushEventData(message.data.events, message.data.processor);
+                        }
                         break;
-                }
+                } 
+            } else {
+                console.log(`[ERROR] unknown message target: ${message.data.target}`);
             }
             break;
         default:
