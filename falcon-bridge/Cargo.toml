@@ -8,6 +8,7 @@ edition = "2018"
 
 [dependencies]
 flatbuffers="2.0.0"
+flexbuffers="2.0.0"
 zmq = "0.9"
 futures = "0.3"
 tokio = { version = "^1", features = ["full"] }

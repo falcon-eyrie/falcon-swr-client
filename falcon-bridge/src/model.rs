@@ -2,17 +2,18 @@
 //! This module defines shared data structures.
 
 use std::convert::TryFrom;
-use log::{debug};
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
 extern crate flatbuffers;
- 
 #[allow(dead_code, unused_imports)]
 #[path = "datatype_generated.rs"]
 mod datatype_generated;
 pub use datatype_generated::RootMsg; 
-pub use datatype_generated::DataType;
+
+extern crate flexbuffers;
+use flexbuffers::Reader;
 
 /// Equivalent of the multichanneldata type in Falcon
 #[derive(Debug, Serialize, Clone, Default)]
@@ -86,9 +87,10 @@ pub struct FalconEvents {
     pub target: String,
     
     pub processor: String,
-
+    
     /// The collection of events.
     pub events: Vec<FalconSignal>,
+
 }
 
 impl From<&[u8]> for FalconEvents{
@@ -97,108 +99,56 @@ impl From<&[u8]> for FalconEvents{
     
         // Insert here flatbuffers deserialization
         let data =  datatype_generated::root_as_root_msg(*&bytes).expect("Unable to read the buffer");
-        let channel = data.channels().unwrap().get(0);
-        let processor_name = data.source().unwrap().processor().unwrap();
+        let read_root = Reader::get_root(data.data().unwrap()).unwrap().as_map();
         
-        let events = match channel.data_type() {
-             datatype_generated::DataType::Float64Series => {
-                
-                let sign = channel.data_as_float_64series().unwrap().array().unwrap();
-                let ts = channel.data_as_float_64series().unwrap().time().unwrap();
-                let shape = channel.data_as_float_64series().unwrap().shape().unwrap();
-                debug!("Received {} events.", shape.get(0));
-                let mut idx = 0;
-                let mut ev:Vec<FalconSignal> = Vec::new();
-                
-                
-                while idx < ts.len() { 
-                   let mut reshape_signal: Vec<f64> = Vec::new();
-                   
-                   for i in 0..=shape.get(1){
-                    reshape_signal.push(sign.get(idx + usize::try_from(i).unwrap()));
-                   }
-                   
-                    ev.push(FalconSignal::Series(
-                        FalconSeries {
-                        timestamp: ts.get(idx),
-                        signal: reshape_signal,
-                    }));
-                    idx = idx + usize::try_from(shape.get(1)).unwrap();
-               }
-               ev
-            },
-            datatype_generated::DataType::Float64Value => {
-                
-                let sign = channel.data_as_float_64value().unwrap().value();
-                let ts = channel.data_as_float_64value().unwrap().time();
-                debug!("Received 1 event.");
-
-                let mut ev:Vec<FalconSignal> = Vec::new();
-                ev.push(FalconSignal::Series(
-                        FalconSeries {
-                            timestamp: ts,
-                            signal: [sign].to_vec(),
-                    }));
-               ev
-            },
-            
-            datatype_generated::DataType::Float32Value => {
-                
-                let sign = channel.data_as_float_64value().unwrap().value();
-                let ts = channel.data_as_float_64value().unwrap().time();
-                debug!("Received 1 event.");
-
-                let mut ev:Vec<FalconSignal> = Vec::new();
-                ev.push(FalconSignal::Series(
-                      FalconSeries {
-                        timestamp: ts,
-                        signal: [sign as f64].to_vec(),
-                    }));
-               ev
-            },
-            datatype_generated::DataType::Float32Series => {
-                
-                let sign = channel.data_as_float_64series().unwrap().array().unwrap();
-                let ts = channel.data_as_float_64series().unwrap().time().unwrap();
-                let shape = channel.data_as_float_64series().unwrap().shape().unwrap();
-                debug!("Received {} events.", shape.get(0));
-                let mut n = 0;
-                let mut ev:Vec<FalconSignal> = Vec::new();
-                
-                
-                while n < ts.len() { 
-                   let mut s: Vec<f64> = Vec::new();
-                   
-                   for i in 0..=shape.get(1){
-                    s.push(sign.get(n+ usize::try_from(i).unwrap()) as f64);
-                   }
-                   
-                    ev.push(FalconSignal::Series(
-                       FalconSeries {
-                        timestamp: ts.get(n),
-                        signal: s,
-                    }));
-                    n=n+ usize::try_from(shape.get(1)).unwrap();
-               }
-               ev
-            },
-            datatype_generated::DataType::StringValue => {
-                let name = channel.data_as_string_value().unwrap().value().unwrap();
-                let ts = channel.data_as_string_value().unwrap().time();
-                let mut ev:Vec<FalconSignal> = Vec::new();
-                ev.push(FalconSignal::Event(FalconTTLEvent {
+        let events = match read_root.idx("type").as_str() {
+           "events" => {
+           let name = read_root.idx("event").as_str();
+           let ts =  read_root.idx("hardware ts").as_u64();
+           let mut ev:Vec<FalconSignal> = Vec::new();
+           ev.push(FalconSignal::Event(FalconTTLEvent {
                         timestamp: ts,
                         name: name.to_string(),
                     }));
-               ev
+           ev
+           },
+           
+           "multichannel" => {
+           let mut ev:Vec<FalconSignal> = Vec::new();
+           
+            let signal = read_root.idx("data").as_vector();
+            let ts =  read_root.idx("hardware ts").as_vector();
+            let nchannels =  read_root.idx("nchannels").as_u64();
+            let nsamples =  read_root.idx("nsamples").as_u64();
+
+            let mut s = 0;
+            
+            while s < nsamples {
+                let mut reshape_signal: Vec<f64> = Vec::new();
+                for c in 0..=nchannels{
+                    reshape_signal.push(signal.idx(usize::try_from(s +c).unwrap()).as_f64());
+                }
                 
+                ev.push(FalconSignal::Series(
+                        FalconSeries {
+                        timestamp: ts.idx(usize::try_from(s).unwrap()).as_u64(),
+                        signal: reshape_signal,
+                    }));
+                
+                s = s+nchannels;
             }
             
-            
+           ev
+           },
+        
             _ => {panic!("Not yet implemented");},
-            
         };
         
+
+        
+        let processor_name = data.source().unwrap().processor().unwrap();
+        
+       
         FalconEvents {
             target:  String::from("main"),
             processor: processor_name.to_string(),
