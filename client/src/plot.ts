@@ -86,7 +86,7 @@ class EventPlot extends HTMLElement {
     }
 
     /** Add data to the plot. */
-    pushData(toadd: FalconSerial[], type_graph: String): void {
+    pushData(toadd: FalconSignal[], type_graph: String): void {
             const stats = toadd.map((event: FalconSignal) => {
                 return {
                     x: event.timestamp / 1000,
