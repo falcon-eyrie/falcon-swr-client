@@ -104,7 +104,7 @@ impl From<&[u8]> for FalconEvents{
         let events = match read_root.idx("type").as_str() {
            "events" => {
            let name = read_root.idx("event").as_str();
-           let ts =  read_root.idx("hardware ts").as_u64();
+           let ts =  read_root.idx("hardware_ts").as_u64();
            let mut ev:Vec<FalconSignal> = Vec::new();
            ev.push(FalconSignal::Event(FalconTTLEvent {
                         timestamp: ts,
@@ -117,7 +117,7 @@ impl From<&[u8]> for FalconEvents{
            let mut ev:Vec<FalconSignal> = Vec::new();
            
             let signal = read_root.idx("data").as_vector();
-            let ts =  read_root.idx("hardware ts").as_vector();
+            let ts =  read_root.idx("timestamps").as_vector();
             let nchannels =  read_root.idx("nchannels").as_u64();
             let nsamples =  read_root.idx("nsamples").as_u64();
 

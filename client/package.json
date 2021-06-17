@@ -52,7 +52,7 @@
     "typescript": "^4.1.3"
   },
   "dependencies": {
-    "timechart": "^0.5.2"
+    "timechart": "^1.0.0-beta.2"
   },
   "resolutions": {
     "@babel/preset-env": "7.13.8"

@@ -6,8 +6,15 @@
  * Plots `FalconSignal` data where `timestamp` is the x-axis, `signal` and
  * `threshold` channels are displayed on the y-axis.
  */
+import TimeChart from 'timechart/dist/lib/core';
+import { lineChart } from 'timechart/dist/lib/plugins/lineChart';
+import { d3Axis } from 'timechart/dist/lib/plugins/d3Axis';
+import { legend } from 'timechart/dist/lib/plugins/legend';
+import { crosshair } from 'timechart/dist/lib/plugins/crosshair';
+import { nearestPoint } from 'timechart/dist/lib/plugins/nearestPoint';
+import { TimeChartZoomPlugin } from 'timechart/dist/lib/plugins/chartZoom';
+import { EventsPlugin } from 'timechart/dist/lib/plugins_extra/events'
 
-import TimeChart from 'timechart';
 import { scaleUtc } from 'd3-scale';
 
 import { FalconSignal, FalconEvent } from './client';
@@ -137,8 +144,19 @@ class EventPlot extends HTMLElement {
     }
     
     pushEventData(toadd: FalconEvent[], type_graph: String): void {
-        console.log(`Now plotting ${toadd[0].name} from processor: ${type_graph}`);
+
         
+        toadd.map((event: FalconEvent) => {
+              console.log(`Now plotting ${event.name} in ${event.timestamp} from ${type_graph}.`);
+                if(type_graph == "CORTEX_detector"){
+                    Array.prototype.push.apply(this.chart_cortex.options.plugins.events.data, [{x: event.timestamp / 1000, name: event.name}]);
+                } else if(type_graph == "stimulation_trigger"){
+                     Array.prototype.push.apply(this.chart_hippo.options.plugins.events.data, [{x: event.timestamp / 1000, name: event.name}]);
+                }
+            });
+
+            // `chart.plugins.events.data === events` is true here
+       // this.chart_hippo.update();
         // if toadd[0].name == ripple && processor == HIPPOCAMPUS_detector: add a detected ripple on the cortex graph -- red (all detected ripple)
         // if toadd[0].name == ripple && processor == CORTEX_detector : add a detected ripple on the cortex graph     -- red (all detected ripple)
         
@@ -167,51 +185,70 @@ class EventPlot extends HTMLElement {
     }
 
     createChart_hippo(stats?: [{ x: number; y: number }], thresholds?: [{ x: number; y: number }]): TimeChart {
-        return new TimeChart(this.container1, {
-            realTime: true,
-            series: [
-                { name: 'Statistics output for the hippocampus part', color: 'darkGreen', data: stats || [] },
-                { name: 'Threshold output for the hippocampus part', color: 'red', data: thresholds || [] },
-            ],
-            zoom: {
-                x: {
-                    autoRange: true,
-                    minDomainExtent: 10,
+        return new TimeChart(
+            this.container1, 
+            {
+              realTime: true,
+              series: [
+                    { name: 'Statistics output for the hippocampus part', color: 'darkGreen', data: stats || [] },
+                    { name: 'Threshold output for the hippocampus part', color: 'red', data: thresholds || [] },
+                    ],
+                xRange: {
+                    min: 0,
+                    max: 10000,
                 },
-                y: {
-                    autoRange: true,
+                xScaleType: scaleUtc,
+                zoom:{ x: {autoRange: true,
+                            minDomainExtent: 10,
+                            },
+                        y: {autoRange: true}
                 },
-            },
-            xRange: {
-                min: 0,
-                max: 10000,
-            },
-            xScaleType: scaleUtc,
-        });
+              plugins: {
+                lineChart,
+                d3Axis,
+                legend,
+                crosshair,
+                events: new EventsPlugin([]),
+                zoom: new TimeChartZoomPlugin({
+                    x: {autoRange: true,
+                        minDomainExtent: 10,
+                        },
+                    y: {autoRange: true}
+                }),
+              }
+            }
+        );
     }
     
     createChart_cortex(stats?: [{ x: number; y: number }], thresholds?: [{ x: number; y: number }]): TimeChart {
-        return new TimeChart(this.container2, {
+        return new TimeChart(
+            this.container2, 
+            {
             realTime: true,
             series: [
-                { name: 'Statistics output for the cortex part', color: 'darkGreen', data: stats || [] },
-                { name: 'Threshold output for the cortex part', color: 'red', data: thresholds || [] },
-            ],
-            zoom: {
-                x: {
-                    autoRange: true,
-                    minDomainExtent: 10,
-                },
-                y: {
-                    autoRange: true,
-                },
-            },
+                    { name: 'Statistics output for the cortex part', color: 'darkGreen', data: stats || [] },
+                    { name: 'Threshold output for the cortex part', color: 'red', data: thresholds || [] },
+                ],
             xRange: {
-                min: 0,
-                max: 10000,
-            },
+                    min: 0,
+                    max: 10000,
+                },
             xScaleType: scaleUtc,
-        });
+            zoom:{ x: {autoRange: true,
+                            minDomainExtent: 10,
+                            },
+                        y: {autoRange: true}
+                },
+            plugins: {
+                lineChart,
+                d3Axis,
+                legend,
+                crosshair,
+                events: new EventsPlugin([]),
+               }
+            }
+            
+        );
     }
 
     disconnectedCallback() {
