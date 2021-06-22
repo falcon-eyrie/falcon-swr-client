@@ -110,7 +110,7 @@ class EventPlot extends HTMLElement {
         console.log(`Registered plot: ${this.name}`);
     }
 
-    createChart(stats?: [{ x: number; y: number }], thresholds?: [{ x: number; y: number }]): TimeChart {
+    createChart(stats?: { x: number; y: number }[], thresholds?: { x: number; y: number }[]): TimeChart {
         return new TimeChart(this.container, {
             realTime: true,
             series: [

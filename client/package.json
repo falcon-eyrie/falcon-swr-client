@@ -14,7 +14,7 @@
     "start": "parcel serve src/index.html",
     "build": "parcel build src/index.html",
     "test": "jest --passWithNoTests && elm-test",
-    "lint": "tsc --noEmit && eslint 'src/**/*.ts' --quiet --fix && elm-review"
+    "lint": "tsc --noEmit && eslint 'src/**/*.ts' --fix && elm-review"
   },
   "repository": {
     "type": "git",
