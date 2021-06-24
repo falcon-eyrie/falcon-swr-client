@@ -3,7 +3,7 @@ module FalconGraph exposing
     , loadGraph, saveGraph, showEdgeLabel
     , update, status, subscriptions
     , drawGraph, reset, resize
-    , graphStatus, parseGraphState, undirty, unionGraphs
+    , graphStatus, parseGraphState, dropDirty, useDirty, unionGraphs
     , EdgeLabel
     )
 
@@ -34,7 +34,7 @@ module FalconGraph exposing
 
 # Dealing with Falcon state machine
 
-@docs graphStatus, parseGraphState, undirty, unionGraphs
+@docs graphStatus, parseGraphState, dropDirty, useDirty, unionGraphs
 
 -}
 
@@ -139,10 +139,11 @@ library so a list of connector pairs is used to label an edge. Falcon allows mul
 to leave a single (node, port) pair but only a single edge into a destination (node, port)
 pair. This is constraint is NOT modeled by this type.
 -}
-type alias EdgeLabel = List
-    { from : FP.FalconConnector
-    , to : FP.FalconConnector
-    }
+type alias EdgeLabel =
+    List
+        { from : FP.FalconConnector
+        , to : FP.FalconConnector
+        }
 
 
 {-| The graph type provided by the library with concrete type parameters for nodes (`Entity`)
@@ -702,10 +703,19 @@ unionGraphs oldGraph newGraph =
         Err "These graphs are not the same"
 
 
-{-| Remove the dirty graph.
+{-| Make a dirty graph clean. Delete the dirty graph without
+changing the active graph.
 -}
-undirty : FalconGraph -> FalconGraph
-undirty graph =
+dropDirty : FalconGraph -> FalconGraph
+dropDirty graph =
+    { graph | dirty = Nothing }
+
+
+{-| Replace the active graph with the dirty graph if
+it exists. And remove the dirty graph.
+-}
+useDirty : FalconGraph -> FalconGraph
+useDirty graph =
     { graph
         | graph = Maybe.withDefault graph.graph graph.dirty
         , dirty = Nothing
@@ -914,14 +924,15 @@ makeGraph processors connectors =
         checkConnected ( p1, p2, label ) =
             let
                 froms : List String
-                froms =  List.map (.processor << .from) label
+                froms =
+                    List.map (.processor << .from) label
 
                 tos : List String
-                tos = List.map (.processor << .to) label
+                tos =
+                    List.map (.processor << .to) label
             in
-                List.member p1.name froms
-                    &&
-                    List.member p2.name tos
+            List.member p1.name froms
+                && List.member p2.name tos
 
         whereIs : FP.FalconProcessor -> List FP.FalconProcessor -> Maybe Int
         whereIs p ps =
@@ -1026,7 +1037,7 @@ decodeConnections =
             case connectors of
                 [ froms, tos ] ->
                     ListE.zip froms tos
-                        |> List.map (\( from, to ) -> [{from = from, to = to} ])
+                        |> List.map (\( from, to ) -> [ { from = from, to = to } ])
                         |> Yaml.succeed
 
                 _ ->
@@ -1045,7 +1056,7 @@ decodeConnections =
 
         gatherImpl : EdgeLabel -> List EdgeLabel -> EdgeLabel
         gatherImpl first rest =
-            first ++ (List.concat rest)
+            first ++ List.concat rest
 
         gather : List ( EdgeLabel, List EdgeLabel ) -> List EdgeLabel
         gather =

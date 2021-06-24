@@ -233,7 +233,7 @@ update msg model =
             ( { model | graph = Maybe.map FG.reset model.graph }, Cmd.none )
 
         RestoreDirtyGraph ->
-            ( { model | graph = Maybe.map FG.undirty model.graph }, Cmd.none )
+            ( { model | graph = Maybe.map FG.useDirty model.graph }, Cmd.none )
 
         RebuildGraph ->
             ( model, FC.destroy )
@@ -337,7 +337,7 @@ guiLoadGraph model graphText =
             Just oldGraph ->
                 loaded
                     |> Result.andThen (FG.unionGraphs oldGraph)
-                    |> Result.map FG.undirty
+                    |> Result.map FG.dropDirty
                     |> ResultE.orElse loaded
         )
 
