@@ -44,6 +44,7 @@ graph:
 options:
     """
 
+
 multiPort2 : String
 multiPort2 =
     """falcon:
@@ -60,6 +61,7 @@ graph:
         - p:port.f:A=p:some-port.f:B
 options:
     """
+
 
 multiPort3 : String
 multiPort3 =
@@ -80,6 +82,7 @@ graph:
 options:
     """
 
+
 suite : Test
 suite =
     describe "Encoding graphs"
@@ -99,7 +102,6 @@ suite =
                 loadGraph 0 0 multiPortConnections
                     |> Result.map saveGraph
                     |> Expect.equal (Ok multiPortConnections)
-
         , test "Round-trip a graph with 2 source and 2 sink connections between a pair of nodes" <|
             \_ ->
                 loadGraph 0 0 multiPort2

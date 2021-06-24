@@ -487,13 +487,14 @@ suite =
 
                     expected : List EdgeLabel
                     expected =
-                        [[ { from = FalconConnector "A" (Just (FalconPort "port" Nothing))
-                          , to = FalconConnector "B" (Just (FalconPort "some-port" Nothing))
-                          }
-                        , { from = FalconConnector "A" (Just (FalconPort "port" Nothing))
-                          , to = FalconConnector "B" (Just (FalconPort "other-port" Nothing))
-                          }
-                        ]]
+                        [ [ { from = FalconConnector "A" (Just (FalconPort "port" Nothing))
+                            , to = FalconConnector "B" (Just (FalconPort "some-port" Nothing))
+                            }
+                          , { from = FalconConnector "A" (Just (FalconPort "port" Nothing))
+                            , to = FalconConnector "B" (Just (FalconPort "other-port" Nothing))
+                            }
+                          ]
+                        ]
                 in
                 Expect.equal result (Ok expected)
         ]
