@@ -2,17 +2,19 @@ module TestGraphDecoding exposing (suite)
 
 import Dict exposing (Dict)
 import Expect
-import FalconGraph exposing (loadGraph)
+import FalconGraph exposing (EdgeLabel, loadGraph, showEdgeLabel)
 import FalconProcessor
     exposing
-        ( FalconProcessor
+        ( FalconConnector
+        , FalconPort
+        , FalconProcessor
         , OptionValue(..)
         , State
         , StatePermission(..)
         , StateValue(..)
-        , saveConnector
         )
 import Graph
+import List.Extra as ListE
 import Test exposing (Test, describe, test)
 
 
@@ -325,6 +327,22 @@ graph:
 """
 
 
+multiPortConnections : String
+multiPortConnections =
+    """falcon:
+    version: 1
+graph:
+    processors:
+        A:
+            class: proc
+        B:
+            class: proc
+    connections:
+        - p:port.f:A=p:some-port.f:B
+        - p:port.f:A=p:other-port.f:B
+"""
+
+
 suite : Test
 suite =
     describe "decoding graphs"
@@ -399,13 +417,7 @@ suite =
                     result =
                         loadGraph 0 0 misoFragment
                             |> Result.map
-                                (List.map
-                                    (\e ->
-                                        String.join "="
-                                            [ saveConnector <| Tuple.first e.label
-                                            , saveConnector <| Tuple.second e.label
-                                            ]
-                                    )
+                                (ListE.andThen (showEdgeLabel << .label)
                                     << Graph.edges
                                     << .graph
                                 )
@@ -424,13 +436,7 @@ suite =
                     result =
                         loadGraph 0 0 graphFragment
                             |> Result.map
-                                (List.map
-                                    (\e ->
-                                        String.join "="
-                                            [ saveConnector <| Tuple.first e.label
-                                            , saveConnector <| Tuple.second e.label
-                                            ]
-                                    )
+                                (ListE.andThen (showEdgeLabel << .label)
                                     << Graph.edges
                                     << .graph
                                 )
@@ -468,6 +474,26 @@ suite =
                             , ( "stream-events", State (StateBool True) Write )
                             , ( "stream-statistics", State (StateBool False) Write )
                             ]
+                        ]
+                in
+                Expect.equal result (Ok expected)
+        , test "Decode graph with 2 connections on the same port" <|
+            \_ ->
+                let
+                    result : Result String (List EdgeLabel)
+                    result =
+                        loadGraph 0 0 multiPortConnections
+                            |> Result.map (List.map .label << Graph.edges << .graph)
+
+                    expected : List EdgeLabel
+                    expected =
+                        [ [ { from = FalconConnector "A" (Just (FalconPort "port" Nothing))
+                            , to = FalconConnector "B" (Just (FalconPort "some-port" Nothing))
+                            }
+                          , { from = FalconConnector "A" (Just (FalconPort "port" Nothing))
+                            , to = FalconConnector "B" (Just (FalconPort "other-port" Nothing))
+                            }
+                          ]
                         ]
                 in
                 Expect.equal result (Ok expected)

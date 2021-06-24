@@ -1,16 +1,17 @@
 module FalconGraph exposing
     ( FalconGraph, GraphMsg(..), GraphStatus(..)
-    , loadGraph, saveGraph
+    , loadGraph, saveGraph, showEdgeLabel
     , update, status, subscriptions
     , drawGraph, reset, resize
-    , graphStatus, parseGraphState, undirty, unionGraphs
+    , graphStatus, parseGraphState, dropDirty, useDirty, unionGraphs
+    , EdgeLabel
     )
 
 {-| This module deals with building, displaying, and modifying a Falcon graph from its YAML definition and back.
 
   - Decoding a YAML graph description into a `FalconGraph` data structure.
   - Writing a `FalconGraph` to a YAML string.
-  - Changing values in a graph (such as states).
+  - Changing values in a graph (such as states and options).
   - Displaying the graph as an SVG with interactivity.
 
 @docs FalconGraph, GraphMsg, GraphStatus
@@ -18,7 +19,7 @@ module FalconGraph exposing
 
 # Decoding and encoding graphs
 
-@docs loadGraph, saveGraph
+@docs loadGraph, saveGraph, showEdgeLabel
 
 
 # Changing the graph
@@ -33,7 +34,7 @@ module FalconGraph exposing
 
 # Dealing with Falcon state machine
 
-@docs graphStatus, parseGraphState, undirty, unionGraphs
+@docs graphStatus, parseGraphState, dropDirty, useDirty, unionGraphs
 
 -}
 
@@ -133,15 +134,27 @@ type alias Entity =
         }
 
 
+{-| The label for an edge. Only a single edge can be connected between nodes with this graph
+library so a list of connector pairs is used to label an edge. Falcon allows multiple edges
+to leave a single (node, port) pair but only a single edge into a destination (node, port)
+pair. This is constraint is NOT modeled by this type.
+-}
+type alias EdgeLabel =
+    List
+        { from : FP.FalconConnector
+        , to : FP.FalconConnector
+        }
+
+
 {-| The graph type provided by the library with concrete type parameters for nodes (`Entity`)
 and edges, pair of `FalconConnector`.
 -}
 type alias GraphImpl =
-    Graph Entity ( FP.FalconConnector, FP.FalconConnector )
+    Graph Entity EdgeLabel
 
 
 type alias FalconNodeContext =
-    NodeContext Entity ( FP.FalconConnector, FP.FalconConnector )
+    NodeContext Entity EdgeLabel
 
 
 {-| What a mouse cursor could be touching: either a node or the canvas.
@@ -271,7 +284,7 @@ loadGraph width height yaml =
                 |> List.unzip
                 |> Tuple.mapBoth Force.towardsX Force.towardsY
 
-        link : Edge ( FP.FalconConnector, FP.FalconConnector ) -> Link
+        link : Edge EdgeLabel -> Link
         link { from, to } =
             { source = from
             , target = to
@@ -314,12 +327,7 @@ loadGraph width height yaml =
 -}
 saveGraph : FalconGraph -> String
 saveGraph graph =
-    saveGraphInternal graph.graph
-
-
-saveGraphInternal : GraphImpl -> String
-saveGraphInternal graph =
-    Encode.toString 4 (encodeFalconGraph graph)
+    Encode.toString 4 (encodeFalconGraph graph.graph)
 
 
 {-| Convert a `FalconGraph` structure into SVG
@@ -625,6 +633,16 @@ status info =
         |> Result.mapError showYamlError
 
 
+{-| Convert an EdgeLabel (which could represent multiple edges) into a list (multiple edges)
+of String
+-}
+showEdgeLabel : EdgeLabel -> List String
+showEdgeLabel label =
+    List.map
+        (\connector -> FP.saveConnector connector.from ++ "=" ++ FP.saveConnector connector.to)
+        label
+
+
 {-| Update the "Options" and "State" in the "old" graph with the "Options"
 and "State" in the "new" graph.
 
@@ -638,32 +656,16 @@ unionGraphs oldGraph newGraph =
         nameAndClass p =
             p.name ++ " " ++ p.class
 
-        connectorsToString : ( FP.FalconConnector, FP.FalconConnector ) -> String
-        connectorsToString ( c1, c2 ) =
-            FP.saveConnector c1 ++ "=" ++ FP.saveConnector c2
-
-        newProcs : List String
-        newProcs =
-            Graph.nodes newGraph.graph
+        processors : List (Node Entity) -> List String
+        processors nodes =
+            nodes
                 |> List.map (.label >> .value >> .processor >> nameAndClass)
                 |> List.sort
 
-        oldProcs : List String
-        oldProcs =
-            Graph.nodes oldGraph.graph
-                |> List.map (.label >> .value >> .processor >> nameAndClass)
-                |> List.sort
-
-        newConns : List String
-        newConns =
-            Graph.edges newGraph.graph
-                |> List.map (connectorsToString << .label)
-                |> List.sort
-
-        oldConns : List String
-        oldConns =
-            Graph.edges oldGraph.graph
-                |> List.map (connectorsToString << .label)
+        edgeLabels : List (Edge EdgeLabel) -> List String
+        edgeLabels edges =
+            edges
+                |> ListE.andThen (showEdgeLabel << .label)
                 |> List.sort
 
         updateProc : Entity -> Entity -> Entity
@@ -677,7 +679,14 @@ unionGraphs oldGraph newGraph =
                 )
                 old
     in
-    if newProcs == oldProcs && newConns == oldConns then
+    -- If the processor names and classes are the same and the edge labels are the same then this is the same graph
+    if
+        List.all
+            (uncurry (==))
+            [ ( processors (Graph.nodes newGraph.graph), processors (Graph.nodes oldGraph.graph) )
+            , ( edgeLabels (Graph.edges newGraph.graph), edgeLabels (Graph.edges oldGraph.graph) )
+            ]
+    then
         -- Update options and states for each processor
         Ok
             { oldGraph
@@ -694,10 +703,19 @@ unionGraphs oldGraph newGraph =
         Err "These graphs are not the same"
 
 
-{-| Remove the dirty graph.
+{-| Make a dirty graph clean. Delete the dirty graph without
+changing the active graph.
 -}
-undirty : FalconGraph -> FalconGraph
-undirty graph =
+dropDirty : FalconGraph -> FalconGraph
+dropDirty graph =
+    { graph | dirty = Nothing }
+
+
+{-| Replace the active graph with the dirty graph if
+it exists. And remove the dirty graph.
+-}
+useDirty : FalconGraph -> FalconGraph
+useDirty graph =
     { graph
         | graph = Maybe.withDefault graph.graph graph.dirty
         , dirty = Nothing
@@ -899,12 +917,22 @@ toggleShowUi ui ctx =
         ctx
 
 
-makeGraph : List FP.FalconProcessor -> List ( FP.FalconConnector, FP.FalconConnector ) -> GraphImpl
+makeGraph : List FP.FalconProcessor -> List EdgeLabel -> GraphImpl
 makeGraph processors connectors =
     let
-        checkConnected : ( FP.FalconProcessor, FP.FalconProcessor, ( FP.FalconConnector, FP.FalconConnector ) ) -> Bool
-        checkConnected ( p1, p2, ( c1, c2 ) ) =
-            p1.name == c1.processor && p2.name == c2.processor
+        checkConnected : ( FP.FalconProcessor, FP.FalconProcessor, EdgeLabel ) -> Bool
+        checkConnected ( p1, p2, label ) =
+            let
+                froms : List String
+                froms =
+                    List.map (.processor << .from) label
+
+                tos : List String
+                tos =
+                    List.map (.processor << .to) label
+            in
+            List.member p1.name froms
+                && List.member p2.name tos
 
         whereIs : FP.FalconProcessor -> List FP.FalconProcessor -> Maybe Int
         whereIs p ps =
@@ -912,7 +940,7 @@ makeGraph processors connectors =
                 |> ListE.find (\( _, proc ) -> proc.name == p.name)
                 |> Maybe.map Tuple.first
 
-        edges : List (Edge ( FP.FalconConnector, FP.FalconConnector ))
+        edges : List (Edge EdgeLabel)
         edges =
             ListE.lift3 (\p1 p2 conn -> ( p1, p2, conn ))
                 processors
@@ -1001,41 +1029,41 @@ decodeFalconGraph =
         )
 
 
-decodeConnections : Yaml.Decoder (List ( FP.FalconConnector, FP.FalconConnector ))
+decodeConnections : Yaml.Decoder (List EdgeLabel)
 decodeConnections =
     let
-        listToTuple : List a -> Maybe ( a, a )
-        listToTuple xs =
-            case xs of
-                fst :: snd :: [] ->
-                    Just ( fst, snd )
-
-                _ ->
-                    Nothing
-
-        endPoints : String -> Maybe (List ( FP.FalconConnector, FP.FalconConnector ))
-        endPoints s =
-            String.split "=" s
-                |> List.map FP.parseConnector
-                |> listToTuple
-                |> Maybe.map (uncurry ListE.zip)
-
-        parse : String -> Yaml.Decoder (List ( FP.FalconConnector, FP.FalconConnector ))
-        parse s =
-            case endPoints s of
-                Just connectors ->
-                    Yaml.succeed connectors
+        createLabels : String -> List (List FP.FalconConnector) -> Yaml.Decoder (List EdgeLabel)
+        createLabels s connectors =
+            case connectors of
+                [ froms, tos ] ->
+                    ListE.zip froms tos
+                        |> List.map (\( from, to ) -> [ { from = from, to = to } ])
+                        |> Yaml.succeed
 
                 _ ->
                     Yaml.fail ("Cannot determine connections from '" ++ s ++ "'")
 
-        flatten : List (List a) -> Yaml.Decoder (List a)
-        flatten xs =
-            ListE.andThen identity xs
-                |> Yaml.succeed
+        parse : String -> Yaml.Decoder (List EdgeLabel)
+        parse s =
+            String.split "=" s
+                |> List.map FP.parseConnector
+                |> createLabels s
+
+        equalEnds : EdgeLabel -> EdgeLabel -> Bool
+        equalEnds a b =
+            (List.map (.processor << .from) a == List.map (.processor << .from) b)
+                && (List.map (.processor << .to) a == List.map (.processor << .to) b)
+
+        gatherImpl : EdgeLabel -> List EdgeLabel -> EdgeLabel
+        gatherImpl first rest =
+            first ++ List.concat rest
+
+        gather : List ( EdgeLabel, List EdgeLabel ) -> List EdgeLabel
+        gather =
+            List.map (uncurry gatherImpl)
     in
     Yaml.list (Yaml.string |> Yaml.andThen parse)
-        |> Yaml.andThen flatten
+        |> Yaml.map (gather << ListE.gatherWith equalEnds << List.concat)
 
 
 decodeProcessors : Yaml.Decoder (List FP.FalconProcessor)
@@ -1119,15 +1147,9 @@ encodeProcessors processors =
         |> Encode.dict identity encodeProcessor
 
 
-encodeConnections : List ( FP.FalconConnector, FP.FalconConnector ) -> Encode.Encoder
-encodeConnections =
-    let
-        encodeConnection : ( FP.FalconConnector, FP.FalconConnector ) -> Encode.Encoder
-        encodeConnection ( from, to ) =
-            Encode.string
-                (FP.saveConnector from ++ "=" ++ FP.saveConnector to)
-    in
-    Encode.list encodeConnection
+encodeConnections : List EdgeLabel -> Encode.Encoder
+encodeConnections labels =
+    Encode.list Encode.string (ListE.andThen showEdgeLabel labels)
 
 
 encodeOptions : Dict.Dict String (Dict.Dict String FP.OptionValue) -> Encode.Encoder
@@ -1143,7 +1165,7 @@ encodeOptions opts =
         |> Encode.dict identity encodeOptionDict
 
 
-drawLinkElement : GraphImpl -> Edge ( FP.FalconConnector, FP.FalconConnector ) -> Svg msg
+drawLinkElement : GraphImpl -> Edge EdgeLabel -> Svg msg
 drawLinkElement graph edge =
     let
         coordinate : { a | x : Float, y : Float } -> Vec2
