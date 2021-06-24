@@ -1289,10 +1289,10 @@ drawNodeElement graphstatus node =
                 FP.OptionStr _ ->
                     50
 
-                FP.OptionList l ->
+                FP.OptionList _ ->
                     50
 
-                FP.OptionMap m ->
+                FP.OptionMap _ ->
                     50
 
         height : Float

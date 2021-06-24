@@ -184,7 +184,7 @@ class EventPlot extends HTMLElement {
         console.log(`Registered plot: ${this.name}`);
     }
 
-    createChart_hippo(stats?: [{ x: number; y: number }], thresholds?: [{ x: number; y: number }]): TimeChart {
+    createChart_hippo(stats?: { x: number; y: number }[], thresholds?: { x: number; y: number }[]): TimeChart {
         return new TimeChart(
             this.container1, 
             {
@@ -220,7 +220,7 @@ class EventPlot extends HTMLElement {
         );
     }
     
-    createChart_cortex(stats?: [{ x: number; y: number }], thresholds?: [{ x: number; y: number }]): TimeChart {
+    createChart_cortex(stats?: { x: number; y: number }[], thresholds?: { x: number; y: number }[]): TimeChart {
         return new TimeChart(
             this.container2, 
             {
