@@ -102,7 +102,7 @@ impl From<&[u8]> for FalconEvents{
         let read_root = Reader::get_root(data.data().unwrap()).unwrap().as_map();
         
         let events = match read_root.idx("type").as_str() {
-           "events" => {
+           "event" => {
            let name = read_root.idx("event").as_str();
            let ts =  read_root.idx("hardware_ts").as_u64();
            let mut ev:Vec<FalconSignal> = Vec::new();
