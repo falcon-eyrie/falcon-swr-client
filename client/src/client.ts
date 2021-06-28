@@ -13,14 +13,14 @@
 import { FALCON_BRIDGE_HEARTBEAT, FALCON_BRIDGE_HEARTBEAT_TIMEOUT } from './constants';
 
 export type FalconSignal = {
-    category: String;
+    category: string;
     timestamp: number;
     signal: Array<number>;
 
 };
 
 export type FalconEvent = {
-    category: String;
+    category: string;
     timestamp: number;
     name: string;
 

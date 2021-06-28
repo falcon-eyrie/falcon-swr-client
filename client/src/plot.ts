@@ -13,7 +13,7 @@ import { legend } from 'timechart/dist/lib/plugins/legend';
 import { crosshair } from 'timechart/dist/lib/plugins/crosshair';
 import { nearestPoint } from 'timechart/dist/lib/plugins/nearestPoint';
 import { TimeChartZoomPlugin } from 'timechart/dist/lib/plugins/chartZoom';
-import { EventsPlugin } from 'timechart/dist/lib/plugins_extra/events'
+import { EventsPlugin } from 'timechart/dist/lib/plugins_extra/events';
 
 import { scaleUtc } from 'd3-scale';
 
@@ -207,7 +207,6 @@ class EventPlot extends HTMLElement {
                 lineChart,
                 d3Axis,
                 legend,
-                crosshair,
                 events: new EventsPlugin([]),
                 zoom: new TimeChartZoomPlugin({
                     x: {autoRange: true,
@@ -243,7 +242,6 @@ class EventPlot extends HTMLElement {
                 lineChart,
                 d3Axis,
                 legend,
-                crosshair,
                 events: new EventsPlugin([]),
                }
             }
