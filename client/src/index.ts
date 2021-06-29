@@ -56,23 +56,25 @@ const messages: Client.MessageHandler = (message: Client.FalconMessage): void =>
             break;
 
         case 'events':
-            if (Client.isFalconData(message?.data)){
-                if (message.data.target in chartdata ) {
-                    console.log(message.data);
-                    switch (message.data.events[0].category) {
-                        case 'series':
-                            if(message.data.events.every(Client.isFalconSignal)){
+            if (Client.isFalconData(message?.data)) {
+                console.log(message.data);
+                switch (message.data.events[0].category) {
+                    case 'series':
+                        if (message.data.target in chartdata) {
+                            if (message.data.events.every(Client.isFalconSignal)) {
                                 chartdata[message.data.target].pushData(message.data.events);
                             }
-                            break;
-                        case 'events':
-                            if(message.data.events.every(Client.isFalconEvent)){
-                                chartdata[message.data.target].pushEventData(message.data.events);
+                        } else {
+                            console.log(`[ERROR] unknown message target: ${message.data.target}`);
+                        }
+                        break;
+                    case 'events':
+                        if (message.data.events.every(Client.isFalconEvent)) {
+                            for (const target in chartdata) {
+                                chartdata[target].pushEventData(message.data.events);
                             }
-                            break;
-                    } 
-                } else {
-                    console.log(`[ERROR] unknown message target: ${message.data.target}`);
+                        }
+                        break;
                 }
             }
             break;

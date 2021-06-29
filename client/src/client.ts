@@ -16,29 +16,26 @@ export type FalconSignal = {
     category: string;
     timestamp: number;
     signal: Array<number>;
-
 };
 
 export type FalconEvent = {
     category: string;
     timestamp: number;
     name: string;
-
 };
 
 export type FalconData = {
     target: string;
     processor: string;
-    events: Array<FalconSignal>;
-    
+    events: Array<FalconSignal | FalconEvent>;
 };
 
-export const isFalconSignal= (data: unknown): data is FalconSignal => {
+export const isFalconSignal = (data: unknown): data is FalconSignal => {
     return (
         (data as FalconSignal).category !== undefined &&
         (data as FalconSignal).timestamp !== undefined &&
         (data as FalconSignal).signal !== undefined &&
-        (data as FalconSignal).category == 'series' &&
+        (data as FalconSignal).category === 'series' &&
         typeof (data as FalconSignal).timestamp === 'number'
     );
 };
@@ -48,7 +45,7 @@ export const isFalconEvent = (data: unknown): data is FalconEvent => {
         (data as FalconEvent).category !== undefined &&
         (data as FalconEvent).timestamp !== undefined &&
         (data as FalconEvent).name !== undefined &&
-        (data as FalconEvent).category == 'events' &&
+        (data as FalconEvent).category === 'events' &&
         typeof (data as FalconEvent).timestamp === 'number' &&
         typeof (data as FalconEvent).name === 'string'
     );

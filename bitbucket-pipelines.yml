@@ -18,7 +18,6 @@ pipelines:
       - step:
           name: 'Test Bridge'
           script:
-            - rustup update
             - sudo apt install -y libzmq3-dev
             - cd falcon-bridge/
             - cargo test

@@ -831,6 +831,7 @@ mainPlot model =
             Html.node "event-plot"
                 [ HA.attribute "name" "HIPPOCAMPUS_detector"
                 , HA.attribute "legends" "statistics, threshold"
+                , HA.attribute "plot_event" "true"
                 , HA.style "width" "100%"
                 , HA.style "height" "50%"
                 ]
@@ -852,6 +853,7 @@ mainPlot model =
             Html.node "event-plot"
                 [ HA.attribute "name" "CORTEX_detector"
                 , HA.attribute "legends" "statistics, threshold"
+                , HA.attribute "plot_event" "false"
                 , HA.style "width" "100%"
                 , HA.style "height" "50%"
                 ]

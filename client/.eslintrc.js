@@ -16,6 +16,7 @@ module.exports = {
   rules: {
     "no-var": "error",
     "eqeqeq": ["error", "always"],
-    "curly": ["error", "all"]
+    "curly": ["error", "all"],
+    "@typescript-eslint/ban-ts-comment": 1
   }
 };

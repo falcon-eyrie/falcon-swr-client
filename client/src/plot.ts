@@ -6,6 +6,8 @@
  * Plots `FalconSignal` data where `timestamp` is the x-axis, `signal` and
  * `threshold` channels are displayed on the y-axis.
  */
+
+// @ts-ignore because we're waiting got parcel support
 import TimeChart from 'timechart/dist/lib/core';
 import { lineChart } from 'timechart/dist/lib/plugins/lineChart';
 import { d3Axis } from 'timechart/dist/lib/plugins/d3Axis';
@@ -28,7 +30,9 @@ export const chartdata: { [key: string]: EventPlot } = {};
 class EventPlot extends HTMLElement {
     chart: TimeChart | undefined = undefined;
     name = '';
-    legends = '';
+    legends: string[] = [];
+    plot_event = false;
+
     readonly shadow: ShadowRoot;
     readonly container: HTMLDivElement;
 
@@ -108,38 +112,22 @@ class EventPlot extends HTMLElement {
         }
     }
 
-    
     pushEventData(toadd: FalconEvent[]): void {
-        if (this.chart) {
+        if (this.chart && this.plot_event) {
             toadd.map((event: FalconEvent) => {
-              console.log(`Now plotting ${event.name} in ${event.timestamp}.`);
-                Array.prototype.push.apply(this.chart.options.plugins.events.data, [{x: event.timestamp / 1000, name: event.name}]);
+                console.log(`Now plotting ${event.name} in ${event.timestamp}.`);
+                Array.prototype.push.apply(this.chart.options.plugins.events.data, [
+                    { x: event.timestamp / 1000, name: event.name },
+                ]);
             });
         }
-            // `chart.plugins.events.data === events` is true here
-       // this.chart.update();
-        // if toadd[0].name == ripple && processor == HIPPOCAMPUS_detector: add a detected ripple on the cortex graph -- red (all detected ripple)
-        // if toadd[0].name == ripple && processor == CORTEX_detector : add a detected ripple on the cortex graph     -- red (all detected ripple)
-        
-        // if toadd[0].name == r && processor == stimulation_trigger : add a ripple event on the hippocampus graph    -- yellow   (keeped ripple)
-        // if toadd[0].name == d && processor == stimulation_trigger : add a stimulation event on the hippocampus graph -- blue  (stimulation)
-        // if toadd[0].name == o && processor == stimulation_trigger : add a stimulation + ripple event on the hippocampus graph -- green (keeped ripple + stimulation
-        
-        // green or yellow are on top of red marker, remove red marker
-        
-        
-        // Counter to display : 
-        // Ripple detected : (red - (green + blue)) 
-        // Delayed stimulation : (blue)
-        // Ontime stimulation : (green)
-        
     }
 
-    
     // Called when this custom element is inserted into the DOM.
     connectedCallback() {
         this.name = this.getAttribute('name') || '';
-        this.legends =  (this.getAttribute('legends') || '').split(",");
+        this.legends = (this.getAttribute('legends') || '').split(',');
+        this.plot_event = this.getAttribute('plot_event') === 'true' || false;
         this.chart = this.createChart();
 
         chartdata[this.name] = this;
@@ -147,34 +135,29 @@ class EventPlot extends HTMLElement {
     }
 
     createChart(stats?: { x: number; y: number }[], thresholds?: { x: number; y: number }[]): TimeChart {
-        return new TimeChart(
-            this.container, 
-            {
-              realTime: true,
-              series: [
-                    { name: this.legends[0] || '', color: 'darkGreen', data: stats || [] },
-                    { name: this.legends[1] || '', color: 'red', data: thresholds || [] },
-                    ],
-                xRange: {
-                    min: 0,
-                    max: 10000,
-                },
-                xScaleType: scaleUtc,
-              plugins: {
+        return new TimeChart(this.container, {
+            realTime: true,
+            series: [
+                { name: this.legends[0] || '', color: 'darkGreen', data: stats || [] },
+                { name: this.legends[1] || '', color: 'red', data: thresholds || [] },
+            ],
+            xRange: {
+                min: 0,
+                max: 10000,
+            },
+            xScaleType: scaleUtc,
+            plugins: {
                 lineChart,
                 d3Axis,
                 legend,
                 crosshair,
                 events: new EventsPlugin([]),
                 zoom: new TimeChartZoomPlugin({
-                    x: {autoRange: true,
-                        minDomainExtent: 10,
-                        },
-                    y: {autoRange: true}
+                    x: { autoRange: true, minDomainExtent: 10 },
+                    y: { autoRange: true },
                 }),
-              }
-            }
-        );
+            },
+        });
     }
 
     disconnectedCallback() {

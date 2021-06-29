@@ -40,8 +40,7 @@ pub struct FalconTTLEvent {
 }
 
 #[derive(Debug, Serialize, Clone)]
-#[repr(C)]
-#[serde(tag = "category")]
+#[serde(tag = "category", content = "signal")]
 pub enum FalconSignal {
    #[serde(rename = "events")]
    Event(FalconTTLEvent),
