@@ -11,7 +11,6 @@ import { lineChart } from 'timechart/dist/lib/plugins/lineChart';
 import { d3Axis } from 'timechart/dist/lib/plugins/d3Axis';
 import { legend } from 'timechart/dist/lib/plugins/legend';
 import { crosshair } from 'timechart/dist/lib/plugins/crosshair';
-import { nearestPoint } from 'timechart/dist/lib/plugins/nearestPoint';
 import { TimeChartZoomPlugin } from 'timechart/dist/lib/plugins/chartZoom';
 import { EventsPlugin } from 'timechart/dist/lib/plugins_extra/events';
 
@@ -27,26 +26,20 @@ export const chartdata: { [key: string]: EventPlot } = {};
  * See: https://developer.mozilla.org/en-US/docs/Web/Web_Components/Using_custom_elements
  */
 class EventPlot extends HTMLElement {
-    chart_hippo: TimeChart | undefined = undefined;
-    chart_cortex: TimeChart | undefined = undefined;
+    chart: TimeChart | undefined = undefined;
     name = '';
+    legends = '';
     readonly shadow: ShadowRoot;
-    readonly container1: HTMLDivElement;
-    readonly container2: HTMLDivElement;
+    readonly container: HTMLDivElement;
 
     constructor() {
         super();
 
         this.shadow = this.attachShadow({ mode: 'open' });
-        this.container1 = document.createElement('div');
-        this.container1.style.width = '100%';
-        this.container1.style.height = '50%';
-        
-        this.container2 = document.createElement('div');
-        this.container2.style.width = '100%';
-        this.container2.style.height = '50%';
-        this.shadow.appendChild(this.container1);
-        this.shadow.appendChild(this.container2);
+        this.container = document.createElement('div');
+        this.container.style.width = '100%';
+        this.container.style.height = '100%';
+        this.shadow.appendChild(this.container);
     }
 
     /**
@@ -63,37 +56,29 @@ class EventPlot extends HTMLElement {
      */
     resize(): void {
         setTimeout(() => {
-            this.chart_hippo?.onResize();
-            this.chart_cortex?.onResize();
+            this.chart?.onResize();
         }, 500);
     }
 
     /** Remove all data in the chart. Clear the display. */
     clear(): void {
-        if (this.chart_hippo) {
-            this.chart_hippo.dispose();
-            this.chart_hippo = this.createChart_hippo();
-        }
-        if (this.chart_cortex) {
-            this.chart_cortex.dispose();
-            this.chart_cortex = this.createChart_cortex();
+        if (this.chart) {
+            this.chart.dispose();
+            this.chart = this.createChart();
         }
     }
 
     /** Follow incoming data in real time. */
     reset(): void {
-        if (this.chart_hippo) {
-            this.chart_hippo.options.realTime = true;
-            this.chart_hippo.update();
-        }
-        if (this.chart_cortex) {
-            this.chart_cortex.options.realTime = true;
-            this.chart_cortex.update();
+        if (this.chart) {
+            this.chart.options.realTime = true;
+            this.chart.update();
         }
     }
 
     /** Add data to the plot. */
-    pushData(toadd: FalconSignal[], type_graph: String): void {
+    pushData(toadd: FalconSignal[]): void {
+        if (this.chart) {
             const stats = toadd.map((event: FalconSignal) => {
                 return {
                     x: event.timestamp / 1000,
@@ -106,57 +91,33 @@ class EventPlot extends HTMLElement {
                     y: event.signal[1],
                 };
             });
-            
-            
 
-            if(this.chart_hippo && type_graph == "HIPPOCAMPUS_detector"){
-                if (this.chart_hippo.options.series[0].data.length > 500_000) {
-                    this.chart_hippo.dispose();
-                    this.chart_hippo = this.createChart_hippo(
-                        this.chart_hippo.options.series[0].data.slice(300_000),
-                        this.chart_hippo.options.series[1].data.slice(300_000),
-                    );
-                }
-
-                Array.prototype.push.apply(this.chart_hippo.options.series[0].data, stats);
-                Array.prototype.push.apply(this.chart_hippo.options.series[1].data, thresholds);
-                console.log(`Now plotting ${this.chart_hippo.options.series[0].data.length} data points.`);
-
-                this.chart_hippo.update();
+            if (this.chart.options.series[0].data.length > 500_000) {
+                this.chart.dispose();
+                this.chart = this.createChart(
+                    this.chart.options.series[0].data.slice(300_000),
+                    this.chart.options.series[1].data.slice(300_000),
+                );
             }
-            
-            if (this.chart_cortex && type_graph == "CORTEX_detector"){
-                if (this.chart_cortex.options.series[0].data.length > 500_000) {
-                    this.chart_cortex.dispose();
-                    this.chart_cortex = this.createChart_hippo(
-                        this.chart_cortex.options.series[0].data.slice(300_000),
-                        this.chart_cortex.options.series[1].data.slice(300_000),
-                    );
-                }
 
-                Array.prototype.push.apply(this.chart_cortex.options.series[0].data, stats);
-                Array.prototype.push.apply(this.chart_cortex.options.series[1].data, thresholds);
-                console.log(`Now plotting ${this.chart_cortex.options.series[0].data.length} data points.`);
+            Array.prototype.push.apply(this.chart.options.series[0].data, stats);
+            Array.prototype.push.apply(this.chart.options.series[1].data, thresholds);
+            console.log(`Now plotting ${this.chart.options.series[0].data.length} data points in ${this.name}.`);
 
-                this.chart_cortex.update();
-                
+            this.chart.update();
         }
     }
+
     
-    pushEventData(toadd: FalconEvent[], type_graph: String): void {
-
-        
-        toadd.map((event: FalconEvent) => {
-              console.log(`Now plotting ${event.name} in ${event.timestamp} from ${type_graph}.`);
-                if(type_graph == "CORTEX_detector"){
-                    Array.prototype.push.apply(this.chart_cortex.options.plugins.events.data, [{x: event.timestamp / 1000, name: event.name}]);
-                } else if(type_graph == "stimulation_trigger"){
-                     Array.prototype.push.apply(this.chart_hippo.options.plugins.events.data, [{x: event.timestamp / 1000, name: event.name}]);
-                }
+    pushEventData(toadd: FalconEvent[]): void {
+        if (this.chart) {
+            toadd.map((event: FalconEvent) => {
+              console.log(`Now plotting ${event.name} in ${event.timestamp}.`);
+                Array.prototype.push.apply(this.chart.options.plugins.events.data, [{x: event.timestamp / 1000, name: event.name}]);
             });
-
+        }
             // `chart.plugins.events.data === events` is true here
-       // this.chart_hippo.update();
+       // this.chart.update();
         // if toadd[0].name == ripple && processor == HIPPOCAMPUS_detector: add a detected ripple on the cortex graph -- red (all detected ripple)
         // if toadd[0].name == ripple && processor == CORTEX_detector : add a detected ripple on the cortex graph     -- red (all detected ripple)
         
@@ -177,36 +138,33 @@ class EventPlot extends HTMLElement {
     
     // Called when this custom element is inserted into the DOM.
     connectedCallback() {
-        this.chart_hippo = this.createChart_hippo();
-        this.chart_cortex = this.createChart_cortex();
         this.name = this.getAttribute('name') || '';
+        this.legends =  (this.getAttribute('legends') || '').split(",");
+        this.chart = this.createChart();
+
         chartdata[this.name] = this;
         console.log(`Registered plot: ${this.name}`);
     }
 
-    createChart_hippo(stats?: { x: number; y: number }[], thresholds?: { x: number; y: number }[]): TimeChart {
+    createChart(stats?: { x: number; y: number }[], thresholds?: { x: number; y: number }[]): TimeChart {
         return new TimeChart(
-            this.container1, 
+            this.container, 
             {
               realTime: true,
               series: [
-                    { name: 'Statistics output for the hippocampus part', color: 'darkGreen', data: stats || [] },
-                    { name: 'Threshold output for the hippocampus part', color: 'red', data: thresholds || [] },
+                    { name: this.legends[0] || '', color: 'darkGreen', data: stats || [] },
+                    { name: this.legends[1] || '', color: 'red', data: thresholds || [] },
                     ],
                 xRange: {
                     min: 0,
                     max: 10000,
                 },
                 xScaleType: scaleUtc,
-                zoom:{ x: {autoRange: true,
-                            minDomainExtent: 10,
-                            },
-                        y: {autoRange: true}
-                },
               plugins: {
                 lineChart,
                 d3Axis,
                 legend,
+                crosshair,
                 events: new EventsPlugin([]),
                 zoom: new TimeChartZoomPlugin({
                     x: {autoRange: true,
@@ -216,36 +174,6 @@ class EventPlot extends HTMLElement {
                 }),
               }
             }
-        );
-    }
-    
-    createChart_cortex(stats?: { x: number; y: number }[], thresholds?: { x: number; y: number }[]): TimeChart {
-        return new TimeChart(
-            this.container2, 
-            {
-            realTime: true,
-            series: [
-                    { name: 'Statistics output for the cortex part', color: 'darkGreen', data: stats || [] },
-                    { name: 'Threshold output for the cortex part', color: 'red', data: thresholds || [] },
-                ],
-            xRange: {
-                    min: 0,
-                    max: 10000,
-                },
-            xScaleType: scaleUtc,
-            zoom:{ x: {autoRange: true,
-                            minDomainExtent: 10,
-                            },
-                        y: {autoRange: true}
-                },
-            plugins: {
-                lineChart,
-                d3Axis,
-                legend,
-                events: new EventsPlugin([]),
-               }
-            }
-            
         );
     }
 

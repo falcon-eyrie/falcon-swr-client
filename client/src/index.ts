@@ -58,15 +58,16 @@ const messages: Client.MessageHandler = (message: Client.FalconMessage): void =>
         case 'events':
             if (Client.isFalconData(message?.data)){
                 if (message.data.target in chartdata ) {
+                    console.log(message.data);
                     switch (message.data.events[0].category) {
                         case 'series':
                             if(message.data.events.every(Client.isFalconSignal)){
-                                chartdata[message.data.target].pushData(message.data.events, message.data.processor);
+                                chartdata[message.data.target].pushData(message.data.events);
                             }
                             break;
                         case 'events':
                             if(message.data.events.every(Client.isFalconEvent)){
-                                chartdata[message.data.target].pushEventData(message.data.events, message.data.processor);
+                                chartdata[message.data.target].pushEventData(message.data.events);
                             }
                             break;
                     } 

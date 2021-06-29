@@ -57,10 +57,8 @@ export const isFalconEvent = (data: unknown): data is FalconEvent => {
 export const isFalconData = (data: unknown): data is FalconData => {
     return (
         (data as FalconData).target !== undefined &&
-        (data as FalconData).processor !== undefined &&
         (data as FalconData).events !== undefined &&
-        typeof (data as FalconData).target === 'string' &&
-        typeof (data as FalconData).processor === 'string' 
+        typeof (data as FalconData).target === 'string'
     );
 };
 

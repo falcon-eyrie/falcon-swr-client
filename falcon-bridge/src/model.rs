@@ -85,9 +85,7 @@ pub struct FalconEvents {
     /// The client supplied name for where these events
     /// should be directed.
     pub target: String,
-    
-    pub processor: String,
-    
+
     /// The collection of events.
     pub events: Vec<FalconSignal>,
 
@@ -148,10 +146,8 @@ impl From<&[u8]> for FalconEvents{
         
         let processor_name = data.source().unwrap().processor().unwrap();
         
-       
         FalconEvents {
-            target:  String::from("main"),
-            processor: processor_name.to_string(),
+            target: processor_name.to_string(),
             events: events,
         }
       
