@@ -48,11 +48,12 @@ import Force
 import Graph exposing (Edge, Graph, Node, NodeContext, NodeId)
 import Html exposing (Html)
 import Html.Attributes
-import Html.Events exposing (on, onCheck)
+import Html.Events exposing (on, onCheck, targetValue)
 import Html.Events.Extra.Mouse as Mouse
 import Html.Events.Extra.Wheel as Wheel
 import IntDict
 import Json.Decode as Json
+import Json.Decode.Extra as JsonE
 import List.Extra as ListE
 import Math.Vector2 as Crd exposing (Vec2, vec2)
 import Monocle.Lens as Lens exposing (Lens)
@@ -1247,14 +1248,6 @@ drawLinkElement graph edge =
         []
 
 
-handleStateChange : (FP.StateValue -> GraphMsg) -> Json.Decoder GraphMsg
-handleStateChange messageCtor =
-    Json.map messageCtor
-        (Json.at [ "target", "value" ] Json.float
-            |> Json.map FP.StateNum
-        )
-
-
 handleOptionChange : (FP.OptionValue -> GraphMsg) -> Json.Decoder GraphMsg
 handleOptionChange messageCtor =
     Json.map messageCtor
@@ -1466,7 +1459,14 @@ drawNodeElement graphstatus node =
                             , Html.Attributes.style "display" "block"
                             , Html.Attributes.value (String.fromFloat n)
                             , Html.Attributes.disabled (state.permission /= FP.Write)
-                            , on "change" (handleStateChange (StateChange node.id name))
+                            , on "change"
+                                (Json.andThen
+                                    (JsonE.fromMaybe "Could not decode a number"
+                                        << Maybe.map (StateChange node.id name << FP.StateNum)
+                                        << String.toFloat
+                                    )
+                                    targetValue
+                                )
                             ]
                             []
                         ]
