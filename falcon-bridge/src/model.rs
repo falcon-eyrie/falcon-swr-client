@@ -111,31 +111,27 @@ impl From<&[u8]> for FalconEvents{
            },
            
            "multichannel" => {
-           let mut ev:Vec<FalconSignal> = Vec::new();
            
-            let signal = read_root.idx("data").as_vector();
-            let ts =  read_root.idx("timestamps").as_vector();
+           
+            let signal = read_root.idx("data").as_vector().iter()
+                                                          .filter_map(|reader| reader.get_f64().ok())
+                                                          .collect::<Vec<f64>>();
+            let ts =  read_root.idx("timestamps").as_vector().iter()
+                                                          .filter_map(|reader| reader.get_u64().ok())
+                                                          .collect::<Vec<u64>>();
             let nchannels =  read_root.idx("nchannels").as_u64();
-            let nsamples =  read_root.idx("nsamples").as_u64();
 
-            let mut s = 0;
-            
-            while s < nsamples {
-                let mut reshape_signal: Vec<f64> = Vec::new();
-                for c in 0..=nchannels{
-                    reshape_signal.push(signal.idx(usize::try_from(s +c).unwrap()).as_f64());
-                }
-                
-                ev.push(FalconSignal::Series(
+            let ev = signal
+                    .chunks(usize::try_from(nchannels).unwrap())
+                    .zip(ts.iter()) // Now we're iterating over elements of type (&[f64], &u64)
+                    .map(|(series, timestamp)| FalconSignal::Series(
                         FalconSeries {
-                        timestamp: ts.idx(usize::try_from(s).unwrap()).as_u64(),
-                        signal: reshape_signal,
-                    }));
-                
-                s = s+nchannels;
-            }
-            
-           ev
+                        timestamp: *timestamp,
+                        signal: series.to_vec(),
+                        }
+                    ))
+                    .collect::<Vec<FalconSignal>>();
+            ev
            },
         
             _ => {panic!("Not yet implemented");},
