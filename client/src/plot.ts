@@ -85,14 +85,14 @@ class EventPlot extends HTMLElement {
         if (this.chart) {
             const stats = toadd.map((event: FalconSignal) => {
                 return {
-                    x: event.timestamp / 1000,
-                    y: event.signal[0],
+                    x: event.signal.timestamp / 1000,
+                    y: event.signal.signal[0],
                 };
             });
             const thresholds = toadd.map((event: FalconSignal) => {
                 return {
-                    x: event.timestamp / 1000,
-                    y: event.signal[1],
+                    x: event.signal.timestamp / 1000,
+                    y: event.signal.signal[1],
                 };
             });
 
@@ -115,9 +115,9 @@ class EventPlot extends HTMLElement {
     pushEventData(toadd: FalconEvent[]): void {
         if (this.chart && this.plot_event) {
             toadd.map((event: FalconEvent) => {
-                console.log(`Now plotting ${event.name} in ${event.timestamp}.`);
+                console.log(`Now plotting ${event.signal.name} in ${event.signal.timestamp}.`);
                 Array.prototype.push.apply(this.chart.options.plugins.events.data, [
-                    { x: event.timestamp / 1000, name: event.name },
+                    { x: event.signal.timestamp / 1000, name: event.signal.name },
                 ]);
             });
         }

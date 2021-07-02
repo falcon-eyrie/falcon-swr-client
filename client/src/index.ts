@@ -57,25 +57,7 @@ const messages: Client.MessageHandler = (message: Client.FalconMessage): void =>
 
         case 'events':
             if (Client.isFalconData(message?.data)) {
-                console.log(message.data);
-                switch (message.data.events[0].category) {
-                    case 'series':
-                        if (message.data.target in chartdata) {
-                            if (message.data.events.every(Client.isFalconSignal)) {
-                                chartdata[message.data.target].pushData(message.data.events);
-                            }
-                        } else {
-                            console.log(`[ERROR] unknown message target: ${message.data.target}`);
-                        }
-                        break;
-                    case 'events':
-                        if (message.data.events.every(Client.isFalconEvent)) {
-                            for (const target in chartdata) {
-                                chartdata[target].pushEventData(message.data.events);
-                            }
-                        }
-                        break;
-                }
+                Client.processFalconEvents(message.data);
             }
             break;
         default:

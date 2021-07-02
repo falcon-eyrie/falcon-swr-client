@@ -11,17 +11,23 @@
  */
 
 import { FALCON_BRIDGE_HEARTBEAT, FALCON_BRIDGE_HEARTBEAT_TIMEOUT } from './constants';
+import { chartdata } from './plot';
 
 export type FalconSignal = {
     category: string;
-    timestamp: number;
-    signal: Array<number>;
+    signal: {
+         timestamp: number;
+         signal: Array<number>;
+   }
+
 };
 
 export type FalconEvent = {
     category: string;
-    timestamp: number;
-    name: string;
+    signal: {
+        timestamp: number;
+        name: string;
+    }
 };
 
 export type FalconData = {
@@ -31,23 +37,24 @@ export type FalconData = {
 };
 
 export const isFalconSignal = (data: unknown): data is FalconSignal => {
+    console.log(data)
     return (
         (data as FalconSignal).category !== undefined &&
-        (data as FalconSignal).timestamp !== undefined &&
         (data as FalconSignal).signal !== undefined &&
+         (data as FalconSignal).signal.timestamp !== undefined &&
         (data as FalconSignal).category === 'series' &&
-        typeof (data as FalconSignal).timestamp === 'number'
+        typeof (data as FalconSignal).signal.timestamp === 'number'
     );
 };
 
 export const isFalconEvent = (data: unknown): data is FalconEvent => {
     return (
         (data as FalconEvent).category !== undefined &&
-        (data as FalconEvent).timestamp !== undefined &&
-        (data as FalconEvent).name !== undefined &&
+        (data as FalconEvent).signal.timestamp !== undefined &&
+        (data as FalconEvent).signal.name !== undefined &&
         (data as FalconEvent).category === 'events' &&
-        typeof (data as FalconEvent).timestamp === 'number' &&
-        typeof (data as FalconEvent).name === 'string'
+        typeof (data as FalconEvent).signal.timestamp === 'number' &&
+        typeof (data as FalconEvent).signal.name === 'string'
     );
 };
 
@@ -259,5 +266,32 @@ export const sendMessage = (client: ClientConnection, message: string): void => 
     } else {
         messageBuffer.push(message);
         console.warn(`Socket is not ready ${client.socket.readyState}. Buffering this message: ${message}`);
+    }
+};
+
+/**
+ * Take a message packet and looks if it is an event or a series packet and sent it on the right plot.
+ *
+ */
+export const processFalconEvents = (message: FalconData): void => {
+
+    switch (message.events[0].category) {
+        case 'series':
+            if (message.target in chartdata) {
+                if (message.events.every(isFalconSignal)) {
+                      console.log(message.events)
+                    chartdata[message.target].pushData(message.events);
+                }
+            } else {
+                console.log(`[ERROR] unknown message target: ${message.target}`);
+            }
+            break;
+        case 'events':
+            if (message.events.every(isFalconEvent)) {
+                for (const target in chartdata) {
+                    chartdata[target].pushEventData(message.events);
+                }
+            }
+            break;
     }
 };
