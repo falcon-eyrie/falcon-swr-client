@@ -17,7 +17,6 @@ use flexbuffers::Reader;
 
 /// Equivalent of the multichanneldata type in Falcon
 #[derive(Debug, Serialize, Clone, Default)]
-#[repr(C)]
 pub struct FalconSeries {
     // Equivalent of the hardware timestamp in Falcon
     timestamp: u64,
@@ -30,7 +29,6 @@ pub struct FalconSeries {
 
 /// Equivalent of the event type in Falcon
 #[derive(Debug, Serialize, Clone, Default)]
-#[repr(C)]
 pub struct FalconTTLEvent {
     // Equivalent of the hardware timestamp in Falcon
     timestamp: u64,
@@ -90,63 +88,66 @@ pub struct FalconEvents {
 
 }
 
-impl From<&[u8]> for FalconEvents{
-    fn from(bytes: &[u8]) -> Self {
-    
-    
+impl TryFrom<&[u8]> for FalconEvents{
+    type Error = String;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+
         // Insert here flatbuffers deserialization
-        let data =  datatype_generated::root_as_root_msg(*&bytes).expect("Unable to read the buffer");
+        let data =  datatype_generated::root_as_root_msg(*&bytes).expect("Deserialization error: Unable to read the buffer.
+                                                                               Are you sure the ZMQserializer format in
+                                                                               falcon is set to flatbuffer?");
+
         let read_root = Reader::get_root(data.data().unwrap()).unwrap().as_map();
         
         let events = match read_root.idx("type").as_str() {
            "event" => {
-           let name = read_root.idx("event").as_str();
-           let ts =  read_root.idx("hardware_ts").as_u64();
-           let mut ev:Vec<FalconSignal> = Vec::new();
-           ev.push(FalconSignal::Event(FalconTTLEvent {
-                        timestamp: ts,
-                        name: name.to_string(),
-                    }));
-           ev
+               let name = read_root.idx("event").as_str();
+               let ts =  read_root.idx("hardware_ts").as_u64();
+               let mut ev:Vec<FalconSignal> = Vec::new();
+               ev.push(FalconSignal::Event(FalconTTLEvent {
+                            timestamp: ts,
+                            name: name.to_string(),
+                        }));
+               Ok(ev)
            },
            
            "multichannel" => {
-           
-           
-            let signal = read_root.idx("data").as_vector().iter()
-                                                          .filter_map(|reader| reader.get_f64().ok())
-                                                          .collect::<Vec<f64>>();
-            let ts =  read_root.idx("timestamps").as_vector().iter()
-                                                          .filter_map(|reader| reader.get_u64().ok())
-                                                          .collect::<Vec<u64>>();
-            let nchannels =  read_root.idx("nchannels").as_u64();
+                let signal = read_root.idx("data").as_vector().iter()
+                                                              .filter_map(|reader| reader.get_f64().ok())
+                                                              .collect::<Vec<f64>>();
+                let ts =  read_root.idx("timestamps").as_vector().iter()
+                                                              .filter_map(|reader| reader.get_u64().ok())
+                                                              .collect::<Vec<u64>>();
+                let nchannels =  read_root.idx("nchannels").as_u64();
 
-            let ev = signal
-                    .chunks(usize::try_from(nchannels).unwrap())
-                    .zip(ts.iter()) // Now we're iterating over elements of type (&[f64], &u64)
-                    .map(|(series, timestamp)| FalconSignal::Series(
-                        FalconSeries {
-                        timestamp: *timestamp,
-                        signal: series.to_vec(),
-                        }
-                    ))
-                    .collect::<Vec<FalconSignal>>();
-            ev
+                let ev = signal
+                        .chunks(usize::try_from(nchannels).unwrap())
+                        .zip(ts.iter()) // Now we're iterating over elements of type (&[f64], &u64)
+                        .map(|(series, timestamp)| FalconSignal::Series(
+                            FalconSeries {
+                            timestamp: *timestamp,
+                            signal: series.to_vec(),
+                            }
+                        ))
+                        .collect::<Vec<FalconSignal>>();
+                Ok(ev)
            },
         
-            _ => {panic!("Not yet implemented");},
+            _ => Err(format!("Falcon datatype {} not yet implemented", read_root.idx("type").as_str()))
         };
-        
 
-        
         let processor_name = data.source().unwrap().processor().unwrap();
-        
-        FalconEvents {
-            target: processor_name.to_string(),
-            events: events,
+
+        match events {
+
+            Ok(events) => Ok(FalconEvents {
+                target: processor_name.to_string(),
+                events: events,
+            }),
+
+            Err(error) => Err(error)
         }
-      
-        
     }
     
 }

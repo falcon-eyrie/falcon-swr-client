@@ -350,11 +350,17 @@ pub fn subscribe(client: Arc<RwLock<FalconClient>>, tx: mpsc::Sender<ProxyMessag
 
                         if poll_items[1].is_readable() {
                             ev.recv(&mut msg, 0).unwrap();
-                            if let Err(_) = tx.blocking_send(ProxyMessage::Events(FalconEvents::from(&*msg))) {
-                                error!("Failed to send events");
-                                break;
+                            match FalconEvents::try_from(&*msg){
+                             Ok(events) => {
+                                 if let Err(_) = tx.blocking_send(ProxyMessage::Events(events)) {
+                                    error!("Failed to send events");
+                                    break;
+                                 }
+                                },
+                             Err(error) =>  error!("{}", error),
 
                             }
+
                         }
                     }
 
