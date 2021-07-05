@@ -273,7 +273,7 @@ export const sendMessage = (client: ClientConnection, message: string): void => 
  * Take a message packet and looks if it is an event or a series packet and sent it on the right plot.
  *
  */
-export const processFalconEvents = (message: FalconData): void => {
+export const dispatchFalconEvents = (message: FalconData): void => {
 
     switch (message.events[0].category) {
         case 'series':

@@ -57,7 +57,7 @@ const messages: Client.MessageHandler = (message: Client.FalconMessage): void =>
 
         case 'events':
             if (Client.isFalconData(message?.data)) {
-                Client.processFalconEvents(message.data);
+                Client.dispatchFalconEvents(message.data);
             }
             break;
         default:

@@ -1,16 +1,16 @@
 #![warn(missing_docs)]
 //! This module defines shared data structures.
 
-use std::convert::TryFrom;
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
+use std::convert::TryFrom;
 use uuid::Uuid;
 
 extern crate flatbuffers;
 #[allow(dead_code, unused_imports)]
 #[path = "datatype_generated.rs"]
 mod datatype_generated;
-pub use datatype_generated::RootMsg; 
+pub use datatype_generated::RootMsg;
 
 extern crate flexbuffers;
 use flexbuffers::Reader;
@@ -20,7 +20,7 @@ use flexbuffers::Reader;
 pub struct FalconSeries {
     // Equivalent of the hardware timestamp in Falcon
     timestamp: u64,
-    
+
     // Can read any multichanneldata type but will be used
     // for this specific configuration:
     // Stats + threshold samples from the ripple detector in Falcon
@@ -32,7 +32,7 @@ pub struct FalconSeries {
 pub struct FalconTTLEvent {
     // Equivalent of the hardware timestamp in Falcon
     timestamp: u64,
-    
+
     // Name of the event
     name: String,
 }
@@ -40,10 +40,10 @@ pub struct FalconTTLEvent {
 #[derive(Debug, Serialize, Clone)]
 #[serde(tag = "category", content = "signal")]
 pub enum FalconSignal {
-   #[serde(rename = "events")]
-   Event(FalconTTLEvent),
+    #[serde(rename = "events")]
+    Event(FalconTTLEvent),
     #[serde(rename = "series")]
-   Series(FalconSeries),
+    Series(FalconSeries),
 }
 /// A Falcon log message.
 #[derive(Debug, Clone, Serialize)]
@@ -85,73 +85,74 @@ pub struct FalconEvents {
 
     /// The collection of events.
     pub events: Vec<FalconSignal>,
-
 }
 
-impl TryFrom<&[u8]> for FalconEvents{
+impl TryFrom<&[u8]> for FalconEvents {
     type Error = String;
 
     fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
-
         // Insert here flatbuffers deserialization
-        let data =  datatype_generated::root_as_root_msg(*&bytes).expect("Deserialization error: Unable to read the buffer.
+        let data =  datatype_generated::root_as_root_msg(bytes).expect("Deserialization error: Unable to read the buffer.
                                                                                Are you sure the ZMQserializer format in
                                                                                falcon is set to flatbuffer?");
 
         let read_root = Reader::get_root(data.data().unwrap()).unwrap().as_map();
-        
+
         let events = match read_root.idx("type").as_str() {
-           "event" => {
-               let name = read_root.idx("event").as_str();
-               let ts =  read_root.idx("hardware_ts").as_u64();
-               let mut ev:Vec<FalconSignal> = Vec::new();
-               ev.push(FalconSignal::Event(FalconTTLEvent {
-                            timestamp: ts,
-                            name: name.to_string(),
-                        }));
-               Ok(ev)
-           },
-           
-           "multichannel" => {
-                let signal = read_root.idx("data").as_vector().iter()
-                                                              .filter_map(|reader| reader.get_f64().ok())
-                                                              .collect::<Vec<f64>>();
-                let ts =  read_root.idx("timestamps").as_vector().iter()
-                                                              .filter_map(|reader| reader.get_u64().ok())
-                                                              .collect::<Vec<u64>>();
-                let nchannels =  read_root.idx("nchannels").as_u64();
+            "event" => {
+                let ev: Vec<FalconSignal> = vec![FalconSignal::Event(FalconTTLEvent {
+                    timestamp: read_root.idx("hardware_ts").as_u64(),
+                    name: read_root.idx("event").as_str().to_string(),
+                })];
+                Ok(ev)
+            }
+
+            "multichannel" => {
+                let signal = read_root
+                    .idx("data")
+                    .as_vector()
+                    .iter()
+                    .filter_map(|reader| reader.get_f64().ok())
+                    .collect::<Vec<f64>>();
+                let ts = read_root
+                    .idx("timestamps")
+                    .as_vector()
+                    .iter()
+                    .filter_map(|reader| reader.get_u64().ok())
+                    .collect::<Vec<u64>>();
+                let nchannels = read_root.idx("nchannels").as_u64();
 
                 let ev = signal
-                        .chunks(usize::try_from(nchannels).unwrap())
-                        .zip(ts.iter()) // Now we're iterating over elements of type (&[f64], &u64)
-                        .map(|(series, timestamp)| FalconSignal::Series(
-                            FalconSeries {
+                    .chunks(usize::try_from(nchannels).unwrap())
+                    .zip(ts.iter()) // Now we're iterating over elements of type (&[f64], &u64)
+                    .map(|(series, timestamp)| {
+                        FalconSignal::Series(FalconSeries {
                             timestamp: *timestamp,
                             signal: series.to_vec(),
-                            }
-                        ))
-                        .collect::<Vec<FalconSignal>>();
+                        })
+                    })
+                    .collect::<Vec<FalconSignal>>();
                 Ok(ev)
-           },
-        
-            _ => Err(format!("Falcon datatype {} not yet implemented", read_root.idx("type").as_str()))
+            }
+
+            _ => Err(format!(
+                "Falcon datatype {} not yet implemented",
+                read_root.idx("type").as_str()
+            )),
         };
 
         let processor_name = data.source().unwrap().processor().unwrap();
 
         match events {
-
             Ok(events) => Ok(FalconEvents {
                 target: processor_name.to_string(),
                 events: events,
             }),
 
-            Err(error) => Err(error)
+            Err(error) => Err(error),
         }
     }
-    
 }
-
 
 /// Messages that are not intended to be forwarded to Falcon but
 /// are used to control the behaviour of this proxy application.

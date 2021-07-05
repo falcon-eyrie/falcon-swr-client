@@ -7,7 +7,7 @@
  * `threshold` channels are displayed on the y-axis.
  */
 
-// @ts-ignore because we're waiting got parcel support
+// @ts-ignore because we're waiting got parcel support - issue to track: https://github.com/parcel-bundler/parcel/issues/4155
 import TimeChart from 'timechart/dist/lib/core';
 import { lineChart } from 'timechart/dist/lib/plugins/lineChart';
 import { d3Axis } from 'timechart/dist/lib/plugins/d3Axis';
