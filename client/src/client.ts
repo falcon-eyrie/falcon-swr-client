@@ -37,7 +37,6 @@ export type FalconData = {
 };
 
 export const isFalconSignal = (data: unknown): data is FalconSignal => {
-    console.log(data)
     return (
         (data as FalconSignal).category !== undefined &&
         (data as FalconSignal).signal !== undefined &&
