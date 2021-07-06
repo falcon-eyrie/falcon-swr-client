@@ -7,10 +7,18 @@
  * `threshold` channels are displayed on the y-axis.
  */
 
-import TimeChart from 'timechart';
+// @ts-ignore because we're waiting got parcel support - issue to track: https://github.com/parcel-bundler/parcel/issues/4155
+import TimeChart from 'timechart/dist/lib/core';
+import { lineChart } from 'timechart/dist/lib/plugins/lineChart';
+import { d3Axis } from 'timechart/dist/lib/plugins/d3Axis';
+import { legend } from 'timechart/dist/lib/plugins/legend';
+import { crosshair } from 'timechart/dist/lib/plugins/crosshair';
+import { TimeChartZoomPlugin } from 'timechart/dist/lib/plugins/chartZoom';
+import { EventsPlugin } from 'timechart/dist/lib/plugins_extra/events';
+
 import { scaleUtc } from 'd3-scale';
 
-import { FalconSignal } from './client';
+import { FalconSignal, FalconEvent } from './client';
 
 /** Mapping of chart names to plots. */
 export const chartdata: { [key: string]: EventPlot } = {};
@@ -22,6 +30,9 @@ export const chartdata: { [key: string]: EventPlot } = {};
 class EventPlot extends HTMLElement {
     chart: TimeChart | undefined = undefined;
     name = '';
+    legends: string[] = [];
+    plot_event = false;
+
     readonly shadow: ShadowRoot;
     readonly container: HTMLDivElement;
 
@@ -74,14 +85,14 @@ class EventPlot extends HTMLElement {
         if (this.chart) {
             const stats = toadd.map((event: FalconSignal) => {
                 return {
-                    x: event.timestamp / 1000,
-                    y: event.signal,
+                    x: event.signal.timestamp / 1000,
+                    y: event.signal.signal[0],
                 };
             });
             const thresholds = toadd.map((event: FalconSignal) => {
                 return {
-                    x: event.timestamp / 1000,
-                    y: event.threshold,
+                    x: event.signal.timestamp / 1000,
+                    y: event.signal.signal[1],
                 };
             });
 
@@ -95,17 +106,30 @@ class EventPlot extends HTMLElement {
 
             Array.prototype.push.apply(this.chart.options.series[0].data, stats);
             Array.prototype.push.apply(this.chart.options.series[1].data, thresholds);
-            console.log(`Now plotting ${this.chart.options.series[0].data.length} data points.`);
+            console.log(`Now plotting ${this.chart.options.series[0].data.length} data points in ${this.name}.`);
 
             this.chart.update();
         }
     }
 
+    pushEventData(toadd: FalconEvent[]): void {
+        if (this.chart && this.plot_event) {
+            toadd.map((event: FalconEvent) => {
+                console.log(`Now plotting ${event.signal.name} in ${event.signal.timestamp}.`);
+                Array.prototype.push.apply(this.chart.options.plugins.events.data, [
+                    { x: event.signal.timestamp / 1000, name: event.signal.name },
+                ]);
+            });
+        }
+    }
+
     // Called when this custom element is inserted into the DOM.
     connectedCallback() {
+        this.name = this.getAttribute('name') || '';
+        this.legends = (this.getAttribute('legends') || '').split(',');
+        this.plot_event = this.getAttribute('plot_event') === 'true' || false;
         this.chart = this.createChart();
 
-        this.name = this.getAttribute('name') || '';
         chartdata[this.name] = this;
         console.log(`Registered plot: ${this.name}`);
     }
@@ -114,23 +138,25 @@ class EventPlot extends HTMLElement {
         return new TimeChart(this.container, {
             realTime: true,
             series: [
-                { name: 'Statistics', color: 'darkGreen', data: stats || [] },
-                { name: 'Threshold', color: 'red', data: thresholds || [] },
+                { name: this.legends[0] || '', color: 'darkGreen', data: stats || [] },
+                { name: this.legends[1] || '', color: 'red', data: thresholds || [] },
             ],
-            zoom: {
-                x: {
-                    autoRange: true,
-                    minDomainExtent: 10,
-                },
-                y: {
-                    autoRange: true,
-                },
-            },
             xRange: {
                 min: 0,
                 max: 10000,
             },
             xScaleType: scaleUtc,
+            plugins: {
+                lineChart,
+                d3Axis,
+                legend,
+                crosshair,
+                events: new EventsPlugin([]),
+                zoom: new TimeChartZoomPlugin({
+                    x: { autoRange: true, minDomainExtent: 10 },
+                    y: { autoRange: true },
+                }),
+            },
         });
     }
 

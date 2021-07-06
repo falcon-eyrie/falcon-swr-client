@@ -11,35 +11,57 @@
  */
 
 import { FALCON_BRIDGE_HEARTBEAT, FALCON_BRIDGE_HEARTBEAT_TIMEOUT } from './constants';
+import { chartdata } from './plot';
 
 export type FalconSignal = {
-    timestamp: number;
-    signal: number;
-    threshold: number;
+    category: string;
+    signal: {
+         timestamp: number;
+         signal: Array<number>;
+   }
+
 };
 
-export type FalconEvents = {
+export type FalconEvent = {
+    category: string;
+    signal: {
+        timestamp: number;
+        name: string;
+    }
+};
+
+export type FalconData = {
     target: string;
-    events: Array<FalconSignal>;
+    processor: string;
+    events: Array<FalconSignal | FalconEvent>;
 };
 
-const isFalconSignal = (data: unknown): data is FalconSignal => {
+export const isFalconSignal = (data: unknown): data is FalconSignal => {
     return (
-        (data as FalconSignal).timestamp !== undefined &&
+        (data as FalconSignal).category !== undefined &&
         (data as FalconSignal).signal !== undefined &&
-        (data as FalconSignal).threshold !== undefined &&
-        typeof (data as FalconSignal).timestamp === 'number' &&
-        typeof (data as FalconSignal).signal === 'number' &&
-        typeof (data as FalconSignal).threshold === 'number'
+         (data as FalconSignal).signal.timestamp !== undefined &&
+        (data as FalconSignal).category === 'series' &&
+        typeof (data as FalconSignal).signal.timestamp === 'number'
     );
 };
 
-export const isFalconEvents = (data: unknown): data is FalconEvents => {
+export const isFalconEvent = (data: unknown): data is FalconEvent => {
     return (
-        (data as FalconEvents).target !== undefined &&
-        (data as FalconEvents).events !== undefined &&
-        typeof (data as FalconEvents).target === 'string' &&
-        (data as FalconEvents).events.every(isFalconSignal)
+        (data as FalconEvent).category !== undefined &&
+        (data as FalconEvent).signal.timestamp !== undefined &&
+        (data as FalconEvent).signal.name !== undefined &&
+        (data as FalconEvent).category === 'events' &&
+        typeof (data as FalconEvent).signal.timestamp === 'number' &&
+        typeof (data as FalconEvent).signal.name === 'string'
+    );
+};
+
+export const isFalconData = (data: unknown): data is FalconData => {
+    return (
+        (data as FalconData).target !== undefined &&
+        (data as FalconData).events !== undefined &&
+        typeof (data as FalconData).target === 'string'
     );
 };
 
@@ -243,5 +265,32 @@ export const sendMessage = (client: ClientConnection, message: string): void => 
     } else {
         messageBuffer.push(message);
         console.warn(`Socket is not ready ${client.socket.readyState}. Buffering this message: ${message}`);
+    }
+};
+
+/**
+ * Take a message packet and looks if it is an event or a series packet and sent it on the right plot.
+ *
+ */
+export const dispatchFalconEvents = (message: FalconData): void => {
+
+    switch (message.events[0].category) {
+        case 'series':
+            if (message.target in chartdata) {
+                if (message.events.every(isFalconSignal)) {
+                      console.log(message.events)
+                    chartdata[message.target].pushData(message.events);
+                }
+            } else {
+                console.log(`[ERROR] unknown message target: ${message.target}`);
+            }
+            break;
+        case 'events':
+            if (message.events.every(isFalconEvent)) {
+                for (const target in chartdata) {
+                    chartdata[target].pushEventData(message.events);
+                }
+            }
+            break;
     }
 };

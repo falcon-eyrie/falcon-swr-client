@@ -29,7 +29,7 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use crate::error::{Error, Result};
-use crate::model::{FalconEvents, FalconLog, FalconSignal, ProxyMessage};
+use crate::model::{FalconEvents, FalconLog, ProxyMessage};
 
 const REQ_POLL_TIMEOUT: i64 = 5000; // ms
 const SUB_POLL_TIMEOUT: i64 = 150; // ms
@@ -349,18 +349,14 @@ pub fn subscribe(client: Arc<RwLock<FalconClient>>, tx: mpsc::Sender<ProxyMessag
 
                         if poll_items[1].is_readable() {
                             ev.recv(&mut msg, 0).unwrap();
-                            let events: Vec<FalconSignal> = (*msg)
-                                .to_vec()
-                                .chunks_exact(std::mem::size_of::<FalconSignal>())
-                                .map(FalconSignal::from)
-                                .collect();
-                            debug!("Received {} events.", events.len());
-                            if let Err(_) = tx.blocking_send(ProxyMessage::Events(FalconEvents {
-                                target: String::from("main"),
-                                events,
-                            })) {
-                                error!("Failed to send events");
-                                break;
+                            match FalconEvents::try_from(&*msg) {
+                                Ok(events) => {
+                                    if let Err(_) = tx.blocking_send(ProxyMessage::Events(events)) {
+                                        error!("Failed to send events");
+                                        break;
+                                    }
+                                }
+                                Err(error) => error!("{}", error),
                             }
                         }
                     }

@@ -821,15 +821,41 @@ mainPlot model =
             , spacing 30
             , padding 5
             ]
-            [ customButton "❓" "Help with plot interaction" (Just ToggleHelpModal)
-            , customButton "✘" "Clear the plot" (Just <| ClearPlot "main")
-            , customButton "⏭" "Follow live data" (Just <| ResetPlot "main")
+            [ 
+            text "Hippocampus ripple detector"
+            , customButton "❓" "Help with plot interaction" (Just ToggleHelpModal)
+            , customButton "✘" "Clear the plot" (Just <| ClearPlot "HIPPOCAMPUS_detector")   
+            , customButton "⏭" "Follow live data" (Just <| ResetPlot "HIPPOCAMPUS_detector")
             ]
         , html <|
             Html.node "event-plot"
-                [ HA.attribute "name" "main"
+                [ HA.attribute "name" "HIPPOCAMPUS_detector"
+                , HA.attribute "legends" "statistics, threshold"
+                , HA.attribute "plot_event" "true"
                 , HA.style "width" "100%"
-                , HA.style "height" "100%"
+                , HA.style "height" "50%"
+                ]
+                []
+        , row
+            [ width fill
+            , Background.color (rgb255 0 0 0)
+            , Font.color (rgb255 255 255 255)
+            , spacing 30
+            , padding 5
+            ]
+            [ 
+            text "Cortex ripple detector"
+            , customButton "❓" "Help with plot interaction" (Just ToggleHelpModal)
+            , customButton "✘" "Clear the plot" (Just <| ClearPlot "CORTEX_detector")   
+            , customButton "⏭" "Follow live data" (Just <| ResetPlot "CORTEX_detector")
+            ]
+        , html <|
+            Html.node "event-plot"
+                [ HA.attribute "name" "CORTEX_detector"
+                , HA.attribute "legends" "statistics, threshold"
+                , HA.attribute "plot_event" "false"
+                , HA.style "width" "100%"
+                , HA.style "height" "50%"
                 ]
                 []
         ]
