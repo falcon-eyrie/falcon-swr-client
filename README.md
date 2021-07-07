@@ -87,7 +87,14 @@ If you have make installed, run `make` to build a release binary, or `make debug
 
 ## End-to-End Testing
 You will need to have `falcon` and `nlxtestbench` executables from Falcon.
-
+**Quick falcon installation guide**
+```
+conda env create KloostermanLab/falcon
+conda activate falcon
+fklab-build --gui false --path https://bitbucket.org/kloostermannerflab/falcon-core.git \
+            --version 1.3.0-alpha  \
+            --build_options DCMAKE_INSTALL_PREFIX="$HOME/opt/falcon-core"
+```
 **Run a simulated data source**: `nlxtestbench -c test/nlxtestbench-ripple-source.yml`
 **Start Falcon**: `falcon`
 **Run the Bridge with debug logging**: `RUST_LOG=debug cargo run`
