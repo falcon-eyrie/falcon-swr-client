@@ -4,27 +4,17 @@ Falcon:
 graph: graphs://neuralynx/ripple_detection.yaml
 
 options:
-            
-    stimulation_trigger: 
-        options:
-            delayed mode: false  # switch to false if you want ontime stimulation
-            detection only mode : false #no stimulation
-            event trigger lockout time: 250
-            analysis lockout time: 40
-        
     source:
         options:
-            address: 192.168.3.102
-            port: 26090
             channelmap:
-                hp: [23,24]
-                cx: [4]
+                hp: [ 13,20 ]
+                cx: [ 9 ]
 
     HIPPOCAMPUS_detector:
         options:
-            threshold dev: 20
+            threshold dev: 3
             smooth time: 7 # in seconds
-            analysis lockout time: 30 #ms
+            analysis lockout time: 50 #ms
             stream events: true
             stream statistics: true
             statistics buffer size: 1.0 # sec
@@ -33,24 +23,16 @@ options:
 
     CORTEX_detector:
         options:
-            threshold dev: 25
+            threshold dev: 12
             smooth time: 8 # in seconds
-            analysis lockout time: 40 #ms
+            analysis lockout time: 0.40 sec
             stream events: true
-            stream statistics: false
+            stream statistics: true
             statistics buffer size: 1.0 # sec
             statistics downsample factor: 4
             use power: true
 
-    eventfilter:
+    networksink:
         options:
-            target event: ripple
-            block duration: 40
-            sync time: 1.5
-            block wait time: 4 # below 3.5, asynch can occur
-            detection criterion: "any" # 'any', 'all' or number
-            discard warnings: false
-            
-    ttl_output:
-        options:
-            port address: /dev/ttyACM0
+            encoding: flatbuffer
+            interleave: true
