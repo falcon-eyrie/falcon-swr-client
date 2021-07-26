@@ -1,7 +1,7 @@
 {
   "presets": [
     [
-      "@babel/env",
+      "@parcel/babel-preset-env",
       {
         "targets": {
           "browsers": "> 1% or firefox 68 or last 2 versions, not dead, not ie 11"
