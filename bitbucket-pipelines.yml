@@ -35,18 +35,10 @@ pipelines:
   tags:
     'v*':
       - step:
-          name: 'Build Client'
+          name: 'Build'
           script:
             - sudo apt install -y make libzmq3-dev
             - make
           artifacts:
             - falcon-swr-client
-            - bridge-docs.tgz
-
-      - step:
-          name: 'Build Bridge for Windows'
-          script:
-            - cd falcon-bridge/
-            - cargo build --release --target=x86_64-pc-windows-msvc
-          artifacts:
-            - target/x86_64-pc-windows-msvc/release/falcon-bridge.exe
+            - bridge-docs.txz
